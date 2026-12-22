@@ -52,4 +52,22 @@
   - Cost sensitivity (`LPatchTST`): `0bp +3.33 | 4bp +3.01 | 8bp +2.69 | 15bp +2.13 | 30bp +0.93`
   - Multi-horizon IC (`LPatchTST`): `H=4 +0.0914 | H=13 +0.1414 | H=26 +0.1128 | H=52 +0.0292`
 - **Kaggle 8-Yr WFV (`2019–2026`, baselines):** `Ridge` `+18.86%` / Sh `+1.22` / MDD `-21.9%`; `HGB` `+15.20%` / Sh `+1.07` / MDD `-20.9%`; `Buy&Hold` `+11.55%` / Sh `+0.64` / MDD `-43.2%`.
-- **Verdict:** KEEP & FREEZE hyperparameters pending multi-slot, beta/2025-vs-2026, and 8-year `LPatchTST` walk-forward stress tests.
+- **Run 04 Stress Test (`2025-01-01+`, 4 bps):**
+  - Rebalance slots (`10:15..14:15`): ALL 9/9 positive, Sharpe `+2.24` to `+4.26`; 5-slot staggered book: Sharpe `+3.17`, AnnRet `+25.34%`, MDD `-3.0%` (BH `-0.52`).
+  - Year/quarter: `2025` `+31.65%` / Sh `+3.26` (BH `+4.71%`); `2026` `+8.65%` / Sh `+2.59` (BH `-12.72%`). All 5 full quarters positive and beat BH.
+  - Alpha/beta: raw AnnAlpha `+31.45%`, Beta `+0.308`, `t=+4.12` (`p<0.0001`); demeaned (`L=42%`) Sh `+3.88`, AnnAlpha `+33.98%`, Beta `-0.164`, `t=+4.31`. Gross legs: Long `+18.69%/yr`, Short `+13.61%/yr`.
+  - Liquid futures subset (`NIFTY 50`, `BANK`, `FIN SERVICE`, `IT`): 4 bps Sh `+2.22`, AnnRet `+21.93%`, MDD `-5.3%` (still `+0.20` at 30 bps).
+  - Per-seed raw-sign Sh: `42: +3.01` | `43: +2.54` | `44: +2.86`.
+  - Incremental OLS vs Ridge/HGB: `LPatchTST coef=+0.1979 (t=+27.35)`, `HGB +0.0479 (t=+7.49)`, `Ridge -0.0747 (t=-10.15)`.
+- **Zero-Peek 8-Year Expanding WFV-NN (`2019–2026`, 1 seed, fixed 9 epochs, `lr=4e-5`, 4 bps):**
+  - Per-year IC (`LP` / `R`) & Sh (`LP(sign)` / `LP(cont)` / `R` / `BH`):
+    - `2019`: IC `+0.0456 / +0.0549` | Sh `+0.55 / +0.69 / +0.53 / +0.27`
+    - `2020`: IC `+0.0571 / +0.0770` | Sh `+0.53 / +0.29 / +0.73 / +0.51`
+    - `2021`: IC `-0.0023 / +0.0717` | Sh `+0.51 / +0.53 / +1.78 / +1.71`
+    - `2022`: IC `+0.0949 / +0.1028` | Sh `+1.55 / +1.57 / +1.17 / +0.26`
+    - `2023`: IC `+0.1382 / +0.1088` | Sh `+5.19 / +5.36 / +3.52 / +2.75`
+    - `2024`: IC `+0.0138 / +0.0322` | Sh `+0.43 / +0.29 / +0.81 / +1.08`
+    - `2025`: IC `+0.0932 / +0.0933` | Sh `+2.02 / +2.10 / +1.61 / +0.33`
+    - `2026`: IC `+0.0521 / +0.0391` | Sh `-0.01 / +0.35 / +0.24 / -2.67`
+  - **TOTAL (2019–2026):** `LP(sign)` `+15.74%` / Sh `+1.03` / MDD `-31.1%`; `LP(cont)` `+13.63%` / Sh `+1.01` / MDD `-27.4%`; `Ridge` `+17.36%` / Sh `+1.10` / MDD `-27.3%`; `Buy&Hold` `+11.55%` / Sh `+0.64` / MDD `-43.2%`.
+- **Verdict:** **VALIDATED** — honest long-run Sharpe expectation for current single-asset OHLC features is **`~1.0–1.2`** (not Run 04's `+3.0`, which benefited from `<=2022` balanced regime training + 3-seed ensembling). Adding `2023–2024` bull data diluted `2026` short-side performance for both `LPatchTST` and `Ridge`. Next high-ROI levers: (1) 3-model ensemble + vol-targeting, (2) cross-sectional/market-breadth features, (3) rolling/regime-balanced training window, (4) paper trading.

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import zipfile
 from datetime import datetime
 
 _CORE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -22,7 +23,26 @@ from features import FeatureConfig, FeatureEngineer
 from model import LPatchTST
 
 
+def _maybe_extract_zip(bundle_path: str) -> None:
+    target_dir = os.path.dirname(os.path.abspath(bundle_path)) or "."
+    zip_path = os.path.join(target_dir, "lpatchtst_artifacts.zip")
+    if not os.path.isfile(zip_path):
+        return
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = set(zf.namelist())
+        if "lpatchtst_bundle.pt" not in names:
+            return
+        os.makedirs(target_dir, exist_ok=True)
+        for req in ("lpatchtst_bundle.pt", "hgb_baseline.pkl", "best_policy.json"):
+            dst = os.path.join(target_dir, req)
+            if req in names and not os.path.exists(dst):
+                zf.extract(req, target_dir)
+                print(f"[unzip] Extracted {req} from {zip_path} -> {dst}")
+
+
 def load_bundle(bundle_path: str = config.MODEL_BUNDLE_PATH, device: torch.device | None = None) -> tuple[dict, list[LPatchTST], FeatureScaler]:
+    if not os.path.exists(bundle_path):
+        _maybe_extract_zip(bundle_path)
     if not os.path.exists(bundle_path):
         raise FileNotFoundError(f"Model bundle not found: {bundle_path}")
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")

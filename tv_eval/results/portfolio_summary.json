@@ -1,0 +1,38 @@
+{
+  "symbols": [
+    "NSE_DLY:NIFTY",
+    "NSE:BANKNIFTY",
+    "NSE:CNXFINANCE",
+    "NSE:CNXIT"
+  ],
+  "lpatchtst_ew": {
+    "sharpe": 1.726205711702042,
+    "sortino": 2.2158201405228835,
+    "ann_ret": 0.14950356049218166,
+    "ann_vol": 0.08660819475412826,
+    "max_dd": -0.04127609439920532,
+    "calmar": 3.6220374691036663,
+    "cum_ret": 0.058606835284344294,
+    "hit_rate": 0.4895833333333333,
+    "n_days": 96
+  },
+  "bh_ew": {
+    "sharpe": 0.7198219489666798,
+    "sortino": 0.8792300779396319,
+    "ann_ret": 0.08353612670382178,
+    "ann_vol": 0.1160510968195856,
+    "max_dd": -0.09178667478560909,
+    "calmar": 0.910111700842649,
+    "cum_ret": 0.03233506150249088,
+    "hit_rate": 0.4479166666666667,
+    "n_days": 96
+  },
+  "cost_model": {
+    "brokerage_rt_bps": 1.0,
+    "exchange_sebi_gst_rt_bps": 0.5,
+    "stamp_buy_bps": 0.2,
+    "stt_sell_bps": 2.0,
+    "slippage_rt_bps": 2.0,
+    "total_rt_bps": 5.7
+  }
+}

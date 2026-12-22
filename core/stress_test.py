@@ -71,7 +71,7 @@ def _alpha_beta_stats(port_r: pd.Series, bh_r: pd.Series, ann_factor: float = 25
     se_int = resid.std(ddof=2) * np.sqrt(1.0 / n + (df["b"].mean() ** 2) / np.sum((df["b"] - df["b"].mean()) ** 2))
     t_stat = float(res.intercept / (se_int + 1e-12))
     p_val = float(2.0 * (1.0 - stats.t.cdf(abs(t_stat), df=n - 2)))
-    ir = float((resid.mean() / (resid.std(ddof=1) + 1e-12)) * np.sqrt(ann_factor))
+    ir = float((res.intercept / (resid.std(ddof=1) + 1e-12)) * np.sqrt(ann_factor))
     return {
         "alpha_ann": float(res.intercept * ann_factor),
         "beta": float(res.slope),
