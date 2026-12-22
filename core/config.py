@@ -98,10 +98,11 @@ POLICY_DEMEAN_OPTIONS = [False, True]
 POLICY_MIN_TRADES_VAL = 50
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Architecture (Compact LPatchTST: shared bottleneck + patching + SDPA + skip)
+# Architecture (Compact LPatchTST: gated current-bar MLP + patch Transformer)
 # ─────────────────────────────────────────────────────────────────────────────
-# Sized specifically for low-SNR financial returns (~35k params) to avoid
-# memorizing correlated historical macro regimes.
+# Sized specifically for low-SNR financial returns to avoid memorizing
+# correlated historical macro regimes, while letting nonlinear current-bar
+# interactions coexist cleanly with multi-day patch sequence context.
 LOOKBACK_WINDOW = 260     # 20 trading days of 30-min bars
 PATCH_LEN = 13            # 1 trading day per patch
 STRIDE = 6                # half-day stride (~43 right-aligned patches)
@@ -110,8 +111,10 @@ D_MODEL = 32
 N_HEADS = 4
 N_LAYERS = 2
 FFN_MULT = 2.0
-DROPOUT = 0.35
-DROP_PATH = 0.15
+DROPOUT = 0.45
+DROP_PATH = 0.20
+FEAT_DROP = 0.10          # feature-channel dropout during training
+PATCH_DROP = 0.10         # random historical-patch dropout (never drops last patch)
 USE_LAST_BAR_SKIP = True
 USE_LINEAR_SKIP = True
 
@@ -120,25 +123,26 @@ USE_LINEAR_SKIP = True
 # ─────────────────────────────────────────────────────────────────────────────
 SEED = 42
 N_SEEDS = 3
-EPOCHS = 25
-BATCH_SIZE = 256
-EVAL_BATCH_SIZE = 512
-LEARNING_RATE = 1.5e-4
+EPOCHS = 12
+BATCH_SIZE = 512
+EVAL_BATCH_SIZE = 1024
+LEARNING_RATE = 4e-5
 MIN_LR_RATIO = 0.05
-WEIGHT_DECAY = 1e-1
-WARMUP_FRAC = 0.10
+WEIGHT_DECAY = 3e-1
+WARMUP_FRAC = 0.15
 GRAD_CLIP = 1.0
-PATIENCE = 6
-EMA_DECAY = 0.995
-FEATURE_NOISE_STD = 0.08
+PATIENCE = 5              # in evals (2 evals/epoch -> 2.5 epochs patience)
+EVALS_PER_EPOCH = 2       # evaluate twice/epoch to catch exact IC peak
+EMA_DECAY = 0.997
+FEATURE_NOISE_STD = 0.15
 TRAIN_STRIDE = 1          # Subsample bar step inside training split (1 = all bars)
-NUM_WORKERS = 0           # Safe default for Kaggle/CPU zero-copy tensor dataset
+NUM_WORKERS = 0           # GPU-resident gather needs no worker processes
 USE_AMP = True
 
 # Multi-task loss weights (SmoothL1-led so predictions stay well-calibrated)
 LOSS_HUBER_BETA = 1.0
 LOSS_HUBER_WEIGHT = 1.0
-LOSS_IC_WEIGHT = 0.10
+LOSS_IC_WEIGHT = 0.05
 LOSS_DIR_WEIGHT = 0.20
 LOSS_NLL_WEIGHT = 0.05
 

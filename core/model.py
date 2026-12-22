@@ -178,6 +178,8 @@ class LPatchTST(nn.Module):
         ffn_mult: float = config.FFN_MULT,
         dropout: float = config.DROPOUT,
         drop_path: float = config.DROP_PATH,
+        feat_drop: float = config.FEAT_DROP,
+        patch_drop: float = config.PATCH_DROP,
         horizons: Sequence[int] = config.HORIZONS,
         use_last_bar_skip: bool = config.USE_LAST_BAR_SKIP,
         use_linear_skip: bool = config.USE_LINEAR_SKIP,
@@ -189,6 +191,8 @@ class LPatchTST(nn.Module):
         self.stride = int(stride)
         self.stem_dim = int(stem_dim)
         self.d_model = int(d_model)
+        self.feat_drop_p = float(feat_drop)
+        self.patch_drop_p = float(patch_drop)
         self.horizons = [int(h) for h in horizons]
         self.num_horizons = len(self.horizons)
         self.use_last_bar_skip = bool(use_last_bar_skip)
@@ -236,22 +240,34 @@ class LPatchTST(nn.Module):
         ])
         self.encoder_norm = RMSNorm(self.d_model)
 
-        # Pooling: attention-pooled patches + final valid patch (+ optional last-bar skip)
+        # Pooling: attention-pooled patches + final valid patch
         self.attn_pool = AttentionPool(self.d_model, dropout=0.0)
-        fused_dim = self.d_model * 2
+        self.seq_head = nn.Sequential(
+            nn.Linear(self.d_model * 2, self.d_model),
+            RMSNorm(self.d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+        )
+        # Learnable gate scaling sequence residual contribution vs current-bar MLP
+        # (init sigmoid(-1.5) ≈ 0.18 so 42 historical patches don't drown bar t early).
+        self.seq_gate_logit = nn.Parameter(torch.full((self.d_model,), -1.5))
+
         if self.use_last_bar_skip:
             self.last_bar_proj = nn.Sequential(
-                nn.Linear(self.num_features, self.d_model),
+                nn.Linear(self.num_features, self.d_model * 2),
+                RMSNorm(self.d_model * 2),
+                nn.GELU(),
+                nn.Dropout(dropout),
+                nn.Linear(self.d_model * 2, self.d_model),
                 RMSNorm(self.d_model),
                 nn.GELU(),
                 nn.Dropout(dropout),
             )
-            fused_dim += self.d_model
         else:
             self.last_bar_proj = None
 
         self.head_mlp = nn.Sequential(
-            nn.Linear(fused_dim, self.d_model),
+            nn.Linear(self.d_model, self.d_model),
             RMSNorm(self.d_model),
             nn.GELU(),
             nn.Dropout(dropout),
@@ -357,8 +373,20 @@ class LPatchTST(nn.Module):
         -------
         dict with keys `mu`, `log_std`, `dir_logit`, each shape `(B, H)`.
         """
+        # Feature-channel dropout during training prevents single-feature memorization.
+        if self.training and self.feat_drop_p > 0.0:
+            keep = 1.0 - self.feat_drop_p
+            ch_mask = (torch.rand((features.shape[0], 1, features.shape[2]), device=features.device) < keep).to(features.dtype) / keep
+            features = features * ch_mask
+
         last_bar = features[:, -1, :]
         x, patch_pad_mask = self._patchify(features, key_padding_mask=key_padding_mask)
+
+        # Random historical-patch dropout during training (never masks final patch).
+        if self.training and self.patch_drop_p > 0.0 and self.num_patches > 1:
+            drop_hist = torch.rand((x.shape[0], self.num_patches - 1), device=x.device) < self.patch_drop_p
+            hist_mask = patch_pad_mask[:, :-1] | drop_hist
+            patch_pad_mask = torch.cat([hist_mask, patch_pad_mask[:, -1:]], dim=1)
 
         x = x + self.pos_embed
         x = self.embed_drop(x)
@@ -369,11 +397,15 @@ class LPatchTST(nn.Module):
 
         pooled = self.attn_pool(x, patch_pad_mask=patch_pad_mask)
         last_patch = x[:, -1, :]
+        seq_feat = self.seq_head(torch.cat([pooled, last_patch], dim=-1))
+        gate = torch.sigmoid(self.seq_gate_logit)
 
-        parts = [pooled, last_patch]
         if self.last_bar_proj is not None:
-            parts.append(self.last_bar_proj(last_bar))
-        h = self.head_mlp(torch.cat(parts, dim=-1))
+            bar_feat = self.last_bar_proj(last_bar)
+            fused = bar_feat + gate * seq_feat
+        else:
+            fused = gate * seq_feat
+        h = self.head_mlp(fused)
 
         mu = self.mu_head(h)
         if self.linear_skip is not None:
@@ -399,6 +431,8 @@ class LPatchTST(nn.Module):
             "ffn_mult": self.blocks[0].ffn.w_gate.out_features / float(self.d_model),
             "dropout": self.embed_drop.p,
             "drop_path": self.blocks[-1].dp1.drop_prob if self.blocks else 0.0,
+            "feat_drop": self.feat_drop_p,
+            "patch_drop": self.patch_drop_p,
             "horizons": list(self.horizons),
             "use_last_bar_skip": self.use_last_bar_skip,
             "use_linear_skip": self.use_linear_skip,
