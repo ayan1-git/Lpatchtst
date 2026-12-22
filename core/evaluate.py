@@ -1,706 +1,298 @@
-# evaluate.py  (Production — features.py fully integrated)
+"""Strictly held-out test evaluation using the self-contained model bundle.
 
+Zero hardcoded feature counts, zero val==test leakage, exact same scaler and
+feature order saved during training.
+"""
 from __future__ import annotations
 
-import os
+import argparse
+import glob
 import json
-import math
-import itertools
-from typing import Tuple
+import os
+import pickle
+import sys
+
+_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CORE_DIR not in sys.path:
+    sys.path.insert(0, _CORE_DIR)
 
 import numpy as np
 import pandas as pd
 import torch
-
-from data_loader import create_dataloaders, create_fold_dataloaders, fit_scaler, FinancialDataset, _make_loader
-from model import PatchTST, LPatchTST
-from oracle import generate_targets
-from backtest_engine import backtest_one_position
-
-# ── features.py public API ────────────────────────────────────────────────────
-from features import FeatureConfig, FeatureEngineer
+from scipy.stats import spearmanr
+from torch.utils.data import DataLoader
 
 import config
+from backtest_engine import backtest_panel_signals, compute_series_metrics, cost_sensitivity_table
+from data_loader import (
+    FeatureScaler,
+    PanelSequenceDataset,
+    build_scaled_asset_tensors,
+    build_split_indices,
+    collect_tabular_slice,
+    load_asset_panel,
+)
+from features import FeatureConfig, FeatureEngineer
+from model import LPatchTST
+
+
+def _safe_corr(a: np.ndarray, b: np.ndarray) -> float:
+    m = np.isfinite(a) & np.isfinite(b)
+    if m.sum() < 5 or a[m].std() < 1e-12 or b[m].std() < 1e-12:
+        return 0.0
+    return float(np.corrcoef(a[m], b[m])[0, 1])
+
+
+def _safe_rank_corr(a: np.ndarray, b: np.ndarray) -> float:
+    m = np.isfinite(a) & np.isfinite(b)
+    if m.sum() < 5:
+        return 0.0
+    v = spearmanr(a[m], b[m]).statistic
+    return 0.0 if not np.isfinite(v) else float(v)
+
+
+def _predict_bundle(bundle: dict, feat_tensors, tgt_tensors, indices, device) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    mcfg = bundle["model_config"]
+    ds = PanelSequenceDataset(feat_tensors, tgt_tensors, indices, seq_len=mcfg["seq_len"], feature_noise_std=0.0)
+    loader = DataLoader(ds, batch_size=config.EVAL_BATCH_SIZE, shuffle=False, num_workers=0)
+
+    mu_sum = std_sum = prob_sum = None
+    for sd in bundle["state_dicts"]:
+        model = LPatchTST.from_config_dict(mcfg).to(device)
+        model.load_state_dict(sd, strict=True)
+        model.eval()
+        mus, stds, probs = [], [], []
+        with torch.no_grad():
+            for x, _, pad_mask in loader:
+                out = model(x.to(device), key_padding_mask=pad_mask.to(device))
+                mus.append(out["mu"].float().cpu().numpy())
+                stds.append(torch.exp(out["log_std"].float()).cpu().numpy())
+                probs.append(torch.sigmoid(out["dir_logit"].float()).cpu().numpy())
+        mu_a = np.concatenate(mus, axis=0)
+        sd_a = np.concatenate(stds, axis=0)
+        pr_a = np.concatenate(probs, axis=0)
+        mu_sum = mu_a if mu_sum is None else mu_sum + mu_a
+        std_sum = sd_a if std_sum is None else std_sum + sd_a
+        prob_sum = pr_a if prob_sum is None else prob_sum + pr_a
+
+    k = float(len(bundle["state_dicts"]))
+    return mu_sum / k, std_sum / k, prob_sum / k
+
+
+def evaluate(bundle_path: str = config.MODEL_BUNDLE_PATH, data_dir: str = config.DATA_DIR) -> dict:
+    if not os.path.exists(bundle_path):
+        raise FileNotFoundError(f"Model bundle not found at {bundle_path}. Run `python core/train.py` first.")
 
-OHLC_COLS  = ["open", "high", "low", "close", "volume"]
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# FeatureEngineer bootstrap  (mirrors train.py exactly)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _make_feature_config() -> FeatureConfig:
-    """Map config.py hyperparameters → FeatureConfig.
-    Must stay in sync with train.py._make_feature_config().
-    """
-    return FeatureConfig(
-        vol_ratio_spans=getattr(config, "FE_VOL_RATIO_SPANS", [10, 20]),
-        vol_norm_span=getattr(config, "FE_VOL_NORM_SPAN", 60),
-        ret_norm_horizons=getattr(config, "FE_RET_NORM_HORIZONS", [1, 5, 20]),
-        mom_horizons=getattr(config, "FE_MOM_HORIZONS", [3, 10, 40]),
-        target_clip=getattr(config, "FE_TARGET_CLIP", 20.0),
-    )
-
-
-def _build_feature_cols(
-    fe_config: FeatureConfig,
-) -> Tuple[list[str], list[str], list[str]]:
-    """Derive scaler-routing column lists from FeatureConfig.
-    Must stay in sync with train.py._build_feature_cols().
-
-    Returns
-    -------
-    no_scale_cols, robust_cols, all_feat_cols
-    """
-    # v2 features are ≈z-scored by construction → all NO_SCALE
-    no_scale_cols: list[str] = list(fe_config.feature_columns)
-    robust_cols:   list[str] = []
-
-    all_feat_cols = robust_cols + no_scale_cols
-    return no_scale_cols, robust_cols, all_feat_cols
-
-
-def _build_features(
-    df: pd.DataFrame,
-    fe: FeatureEngineer,
-) -> Tuple[pd.DataFrame, list[str]]:
-    """Apply FeatureEngineer to a raw OHLC DataFrame.
-
-    In tokens_only mode, feature engineering is skipped entirely — only ATR
-    is computed (needed by Oracle and backtest engine). This recovers ~3500
-    warmup rows that are otherwise silently dropped by the MACD NaN cascade.
-
-    Returns
-    -------
-    combined_df  : OHLC + (engineered features if not tokens_only) + ATR, NaN rows dropped.
-    feature_cols : ordered model-input column list (empty in tokens_only mode).
-    """
-    # 1. DatetimeIndex ─────────────────────────────────────────────────────────
-    time_col = next(
-        (c for c in df.columns if c.lower() in ("date", "datetime")), None
-    )
-    if time_col:
-        df[time_col] = pd.to_datetime(df[time_col])
-        df = df.set_index(time_col)
-    else:
-        try:
-            df.index = pd.to_datetime(df.index)
-        except Exception:
-            pass
-
-    df = df.sort_index()
-
-    # 2. Feature engineering (skipped in tokens_only — only ATR is needed) ────
-    if getattr(config, "INPUT_MODE", "features_only") == "tokens_only":
-        combined_df = df.copy()
-        all_feat_cols = []
-    else:
-        feat_df = fe.build(
-            df["close"],
-            ohlc=df[OHLC_COLS],
-            include_target=False,
-            dropna=False,
-        )
-        combined_df = df.join(feat_df, how="inner")
-        _, _, all_feat_cols = _build_feature_cols(fe.config)
-
-    # 3. ATR (Oracle + backtest engine) ────────────────────────────────────────
-    high_low   = combined_df["high"] - combined_df["low"]
-    high_close = (combined_df["high"] - combined_df["close"].shift()).abs()
-    low_close  = (combined_df["low"]  - combined_df["close"].shift()).abs()
-    true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-    combined_df["atr"] = true_range.rolling(config.ATR_PERIOD).mean()
-    combined_df.dropna(inplace=True)  # only drops ATR_PERIOD (~14) rows in tokens_only mode
-
-    return combined_df, all_feat_cols
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Split geometry helpers
-# ─────────────────────────────────────────────────────────────────────────────
-def compute_split_indices(
-    total_len: int, cfg
-) -> Tuple[int, int, int, int]:
-    """Return (train_end, val_start, val_end, test_start) aligned with WFV folds.
-    
-    The validation split is the LAST fold's validation window.
-    The test split starts after a GAP from that validation window.
-    """
-    GAP        = cfg.LOOKBACK_WINDOW
-    TRAIN_BARS = cfg.WFV_TRAIN_BARS
-    VAL_BARS   = cfg.WFV_VAL_BARS
-    STEP_BARS  = cfg.WFV_STEP_BARS
-
-    train_end_cursor = TRAIN_BARS
-    final_train_end = 0
-    final_val_start = 0
-    final_val_end   = 0
-    
-    while True:
-        v_start = train_end_cursor + GAP
-        v_end   = v_start + VAL_BARS
-        if v_end > total_len:
-            break
-        final_train_end = train_end_cursor
-        final_val_start = v_start
-        final_val_end   = v_end
-        train_end_cursor += STEP_BARS
-    
-    if final_val_end == 0:
-        # Fallback if data is too short for even one fold
-        return 0, 0, 0, 0
-
-    test_start = final_val_end + GAP
-    return final_train_end, final_val_start, final_val_end, test_start
-
-
-def expected_num_windows(split_start: int, split_end: int, seq_len: int) -> int:
-    return max(0, (split_end - split_start) - seq_len + 1)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Model helpers
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _build_model(aggregation: str, num_features: int) -> PatchTST:
-    if config.USE_LPATCHTST:
-        return LPatchTST(
-            input_mode=config.INPUT_MODE,
-            seq_len=config.LOOKBACK_WINDOW,
-            n_features=num_features,
-            s1_bits=config.TOKENIZER_S1_BITS,
-            s2_bits=config.TOKENIZER_S2_BITS,
-            d_model=config.D_MODEL,
-            patch_len=config.PATCH_LEN,
-            stride=config.STRIDE,
-            n_heads=config.N_HEADS,
-            n_layers=config.N_LAYERS,
-            n_dec_layers=config.N_DEC_LAYERS,
-            n_queries=config.N_QUERIES,
-            lstm_layers=config.LSTM_LAYERS,
-            dropout=config.FINETUNE_DROPOUT,
-            aggregation=aggregation,
-            vocab_size=config.VOCAB_SIZE,
-        )
-    return PatchTST(
-        seq_len=config.LOOKBACK_WINDOW,
-        num_features=num_features,
-        patch_len=config.PATCH_LEN,
-        stride=config.STRIDE,
-        d_model=config.D_MODEL,
-        n_heads=config.N_HEADS,
-        n_layers=config.N_LAYERS,
-        n_dec_layers=config.N_DEC_LAYERS,
-        n_queries=config.N_QUERIES,
-        lstm_layers=config.LSTM_LAYERS,
-        dropout=config.FINETUNE_DROPOUT,
-        aggregation=aggregation,
-        input_mode=config.INPUT_MODE,
-        vocab_size=config.VOCAB_SIZE,
-        s1_bits=config.TOKENIZER_S1_BITS,
-        s2_bits=config.TOKENIZER_S2_BITS,
-    )
-
-
-def _load_model(device: torch.device, num_features: int, model_path: str) -> PatchTST:
-    """Load checkpoint with aggregation-mode fallback and torch.compile support.
-    
-    Tries config.AGGREGATION_MODE first, then the other mode, so a
-    checkpoint saved under a different mode is still usable. Also strips
-    '_orig_mod.' prefix from keys if the model was saved while compiled.
-    """
-    state = torch.load(model_path, map_location=device)
-
-
-    # Handle torch.compile() prefix: strip '_orig_mod.' from all keys
-    if any(k.startswith("_orig_mod.") for k in state.keys()):
-        state = {k.replace("_orig_mod.", ""): v for k, v in state.items()}
-
-    preferred = config.AGGREGATION_MODE
-    fallback  = "mean" if preferred == "mixing" else "mixing"
-
-    for agg in (preferred, fallback):
-        try:
-            model = _build_model(agg, num_features).to(device)
-            # Use strict=False to allow loading older models or models with slight architecture tweaks
-            missing, unexpected = model.load_state_dict(state, strict=False)
-            if unexpected:
-                print(f"  ⚠ Ignored model keys: {unexpected}")
-            print(f"Model loaded: {model_path}  (aggregation='{agg}')")
-            return model
-        except (RuntimeError, ValueError) as e:
-            print(f"Load failed for aggregation='{agg}': {e}")
-
-    raise RuntimeError(
-        f"Could not load {model_path} with either aggregation mode."
-    )
-
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Inference
-# ─────────────────────────────────────────────────────────────────────────────
-
-def run_inference(
-    model: torch.nn.Module,
-    loader,
-    device: torch.device,
-    return_spread: bool = False,
-):
-    model.eval()
-    use_amp   = config.USE_AMP and device.type == "cuda"
-    amp_dtype = torch.float16 if device.type == "cuda" else torch.bfloat16
-    preds: list[np.ndarray] = []
-    spreads: list[np.ndarray] = []
-    levels = list(getattr(config, "QUANTILE_LEVELS", []))
-    has_q  = bool(levels) and getattr(config, "QUANTILE_HEAD", False)
-    med_i  = levels.index(0.50) if (has_q and 0.50 in levels) else None
-    i_lo   = levels.index(min(levels)) if has_q else None
-    i_hi   = levels.index(max(levels)) if has_q else None
-
-    with torch.no_grad():
-        for tokens, features, _, pad_mask in loader:
-            if tokens is not None:
-                # Handle tokens as tuple (idx_coarse, idx_fine)
-                tokens = (tokens[0].to(device), tokens[1].to(device))
-            if features is not None:
-                features = features.to(device, non_blocking=True)
-            if pad_mask is not None:
-                pad_mask = pad_mask.to(device)
-
-            with torch.amp.autocast(
-                device_type=device.type, dtype=amp_dtype, enabled=use_amp
-            ):
-                logits = model(tokens=tokens, features=features,
-                               key_padding_mask=pad_mask)
-                if has_q and logits.dim() > 1 and logits.size(-1) > 1:
-                    if return_spread:
-                        spreads.append(
-                            (logits[:, i_hi] - logits[:, i_lo])
-                            .detach().cpu().numpy()
-                        )
-                    logits = logits[:, med_i]
-                p = logits.detach().cpu().numpy().reshape(-1)
-            preds.append(p)
-
-    if not preds:
-        scores = np.array([], dtype=np.float32)
-        if return_spread:
-            return scores, np.array([], dtype=np.float32)
-        return scores
-
-    raw = np.concatenate(preds).astype(np.float32)
-
-    if config.INFERENCE_SMOOTHING > 1:
-        scores = (
-            pd.Series(raw)
-            .rolling(window=config.INFERENCE_SMOOTHING, min_periods=1)
-            .mean()
-            .to_numpy(dtype=np.float32)
-        )
-    else:
-        scores = raw
-
-    if return_spread:
-        sp = np.concatenate(spreads).astype(np.float32) if spreads \
-             else np.array([], dtype=np.float32)
-        return scores, sp
-    return scores
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Signal + backtest helpers
-# ─────────────────────────────────────────────────────────────────────────────
-
-def make_signals(
-    preds: np.ndarray, threshold: float, bias: float
-) -> np.ndarray:
-    adj     = preds + bias
-    signals = np.zeros(len(adj), dtype=np.int8)
-    signals[adj >  threshold] =  1
-    signals[adj < -threshold] = -1
-    return signals
-
-
-def get_metrics(pnl: np.ndarray, executed_mask: np.ndarray) -> dict:
-    active = pnl[executed_mask]
-    if active.size == 0:
-        return {
-            "profit_factor": 0.0, "net_return": 0.0,
-            "net_return_compounded": 0.0, "net_return_additive": 0.0,
-            "avg_return_per_trade": 0.0, "num_trades": 0,
-            "gross_profit": 0.0, "gross_loss": 0.0, "win_rate": 0.0,
-        }
-
-    winners = active[active > 0]
-    losers  = active[active < 0]
-    gp = float(winners.sum()) if winners.size else 0.0
-    gl = float(-losers.sum()) if losers.size else 0.0
-    pf = (float("inf") if gp > 0.0 else 0.0) if gl == 0.0 else gp / gl
-
-    compounded = float(np.prod(1 + active) - 1)
-    return {
-        "profit_factor":         float(pf),
-        "net_return":            compounded,
-        "net_return_compounded": compounded,
-        "net_return_additive":   float(active.sum()),
-        "avg_return_per_trade":  float(active.mean()),
-        "num_trades":            int(active.size),
-        "gross_profit":          float(gp),
-        "gross_loss":            float(gl),
-        "win_rate":              float((active > 0).mean()),
-    }
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Policy tuning (val grid search)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def tune_policy_on_val(
-    preds_val: np.ndarray,
-    ohlc: dict,
-    first_signal_bar_idx: int,
-    cfg,
-) -> Tuple[float, float, dict]:
-    """Grid-search threshold × bias on the validation split.
-
-    Returns
-    -------
-    best_threshold, best_bias, val_metrics
-    """
-    thresholds = np.round(np.arange(0.15, 0.61, 0.02), 2)
-    biases     = np.round(np.arange(-0.30, 0.31, 0.02), 2)
-    best       = None
-
-    print("\n" + "=" * 60)
-    print("VALIDATION POLICY TUNING — Grid Search")
-    print("=" * 60)
-
-    for th, b in itertools.product(thresholds, biases):
-        signals = make_signals(preds_val, th, b)
-        pnl, executed_mask, _, _ = backtest_one_position(
-            signals,
-            ohlc["open"], ohlc["high"], ohlc["low"],
-            ohlc["close"], ohlc["atr"],
-            first_signal_bar_idx=first_signal_bar_idx,
-            max_hold=cfg.ORACLE_MAX_HOLD,
-            fee=cfg.FEE_PER_SIDE,
-            slippage=cfg.SLIPPAGE,
-            sl_atr_mult=cfg.ORACLE_SL_ATR_MULT,
-            tp_atr_mult=cfg.ORACLE_TP_ATR_MULT,
-            enable_trailing=cfg.ORACLE_ENABLE_TRAILING,
-            trail_atr_mult=cfg.ORACLE_TRAIL_ATR_MULT,
-        )
-        m = get_metrics(pnl, executed_mask)
-
-        if m["num_trades"] < cfg.MIN_TRADES_TUNE:
-            continue
-        if m["net_return"] <= -0.05:
-            continue
-
-        candidate = (m["net_return"], m["profit_factor"], m["num_trades"], th, b, m)
-        if best is None or candidate[:3] > best[:3]:
-            best = candidate
-            print(
-                f"✓  th={th:.2f}  bias={b:+.2f}  |  "
-                f"PF={m['profit_factor']:.2f}  "
-                f"Net={m['net_return']:.4f}  "
-                f"Trades={m['num_trades']}  "
-                f"WR={m['win_rate']*100:.1f}%"
-            )
-
-    if best is None:
-        print("No valid policy found — using fallback (th=0.20, bias=0.0).")
-        return 0.20, 0.0, {
-            "profit_factor": 0.0, "net_return": 0.0, "num_trades": 0,
-            "gross_profit": 0.0, "gross_loss": 0.0, "win_rate": 0.0,
-            "note": "No valid policy met constraints",
-        }
-
-    return best[3], best[4], best[5]
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# JSON serialiser (handles inf / nan from profit_factor)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _json_serial(obj):
-    if isinstance(obj, float):
-        if np.isinf(obj): return "inf"
-        if np.isnan(obj): return "nan"
-    return obj
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Main entry point
-# ─────────────────────────────────────────────────────────────────────────────
-
-def evaluate() -> None:
-    # ── 1. Resolve data file ──────────────────────────────────────────────────
-    data_files = "data/NIFTY 50_30minute.csv"
-    if isinstance(data_files, list):
-        if not data_files:
-            raise ValueError("config.DATA_FILE list is empty.")
-        data_path = data_files[0]
-        if len(data_files) > 1:
-            print(f"Note: evaluating first file only: {data_path}")
-    else:
-        data_path = data_files
-
-    print(f"Loading data from {data_path}…")
-    df_raw = pd.read_csv(data_path)
-
-    # ── 2. Build FeatureEngineer (identical config to train.py) ───────────────
-    fe_config = _make_feature_config()
-    fe        = FeatureEngineer(config=fe_config)
-    print(
-        f"FeatureEngineer | vol_ratio_spans={fe_config.vol_ratio_spans} | "
-        f"vol_norm_span={fe_config.vol_norm_span} | "
-        f"ret_norm_horizons={fe_config.ret_norm_horizons} | "
-        f"mom_horizons={fe_config.mom_horizons}"
-    )
-
-    df, feature_cols = _build_features(df_raw, fe)
-    print(f"Feature columns ({len(feature_cols)}): {feature_cols}")
-
-    # Check if the asset has data from 2021-01-01 onwards
-    if df.index[0] > pd.Timestamp("2021-01-01"):
-        raise ValueError(
-            f"Asset in {data_path} has data starting at {df.index[0].date()}, which is after 2021-01-01. "
-            f"This asset was dropped during fine-tuning."
-        )
-
-    # ── 3. Oracle targets ─────────────────────────────────────────────────────
-    print("Generating Oracle targets…")
-    targets = generate_targets(
-        df["open"].values,
-        df["high"].values,
-        df["low"].values,
-        df["close"].values,
-        df["atr"].values,
-        max_hold=config.ORACLE_MAX_HOLD,
-        fee_per_side=config.FEE_PER_SIDE,
-        slippage=config.SLIPPAGE,
-        sl_atr_mult=config.ORACLE_SL_ATR_MULT,
-        tp_atr_mult=config.ORACLE_TP_ATR_MULT,
-        saturation_factor=config.SATURATION_FACTOR,
-        mae_penalty=config.MAE_PENALTY,
-    )
-
-    valid_len = len(targets) - config.ORACLE_MAX_HOLD
-    if valid_len <= 0:
-        raise ValueError(f"Dataset too short after Oracle trim: valid_len={valid_len}")
-
-    df      = df.iloc[:valid_len].copy()
-    targets = targets[:valid_len]
-
-    # ── 4. Feature array ──────────────────────────────────────────────────────
-    features = df[feature_cols].values.astype(np.float32)
-    num_features = len(feature_cols)
-
-    tokenizer = None
-    if config.INPUT_MODE in ("tokens_only", "combined"):
-        from tokenizer import KronosTokenizer
-        print(f"Initializing KronosTokenizer (d_in={config.TOKENIZER_D_IN})…")
-        tokenizer = KronosTokenizer(
-            d_in=config.TOKENIZER_D_IN,
-            d_model=config.TOKENIZER_D_MODEL,
-            n_heads=config.TOKENIZER_N_HEADS,
-            ff_dim=config.TOKENIZER_FF_DIM,
-            n_enc_layers=config.TOKENIZER_N_ENC,
-            n_dec_layers=config.TOKENIZER_N_DEC,
-            s1_bits=config.TOKENIZER_S1_BITS,
-            s2_bits=config.TOKENIZER_S2_BITS,
-            group_size=config.TOKENIZER_GROUP_SIZE,
-            beta=config.TOKENIZER_BETA,
-            gamma0=config.TOKENIZER_GAMMA0,
-            gamma=config.TOKENIZER_GAMMA,
-            zeta=config.TOKENIZER_ZETA,
-            attn_dropout_p=config.TOKENIZER_ATTN_DROPOUT,
-            ffn_dropout_p=config.TOKENIZER_FFN_DROPOUT,
-            resid_dropout_p=config.TOKENIZER_RESID_DROPOUT,
-        )
-        tok_path = getattr(config, "TOKENIZER_PATH", "models/model.safetensors")
-        if os.path.exists(tok_path):
-            tokenizer.load_pretrained(tok_path, device="cpu")
-        else:
-            # Fallback
-            alt_path = "tokenizer.pt"
-            if os.path.exists(alt_path):
-                tokenizer.load_pretrained(alt_path, device="cpu")
-            else:
-                print(f"Warning: {tok_path} not found — inference may be inconsistent.")
-        
-        # FREEZE tokenizer
-        for p in tokenizer.parameters():
-            p.requires_grad = False
-        tokenizer.eval()
-
-    # ── 5. Tokenizer OHLC ──────────────────────────────────────────────────────
-    ohlc_returns = None
-    if config.INPUT_MODE in ("tokens_only", "combined"):
-        cols = {c.lower(): c for c in df.columns}
-        o_col = cols.get('open', 'Open')
-        h_col = cols.get('high', 'High')
-        l_col = cols.get('low', 'Low')
-        c_col = cols.get('close', 'Close')
-        v_col = cols.get('volume', 'Volume')
-        
-        close  = df[c_col].values.astype(np.float32)
-        volume = df[v_col].values.astype(np.float32) if v_col in df.columns else np.zeros_like(close)
-        amount = close * volume
-        
-        ohlc_returns = np.stack([
-            df[o_col].values.astype(np.float32),
-            df[h_col].values.astype(np.float32),
-            df[l_col].values.astype(np.float32),
-            df[c_col].values.astype(np.float32),
-            volume,
-            amount
-        ], axis=1)
-        # No longer need to slice [1:] as we don't use log returns (no shift)
-        # Refresh features array to be safe
-        features = df[feature_cols].values.astype(np.float32)
-
-    # ── 6. Split geometry (WFV-aligned) ────────────────────────────────────────
-    total_len = len(df)
-    n_folds = 1
-    seq = config.LOOKBACK_WINDOW
-
-    if n_folds == 1:
-        # Custom single fold geometry
-        dates = df.index
-        train_start = int(dates.searchsorted(pd.Timestamp("2021-01-01"), side="left"))
-        train_end   = int(dates.searchsorted(pd.Timestamp("2025-07-01"), side="right"))
-        
-        # Calculate gap exactly like train.py / make_date_aligned_folds
-        trading_days = len(pd.DatetimeIndex(dates).normalize().unique())
-        avg_bars_per_day = len(dates) / trading_days if trading_days > 0 else 12.5
-        
-        L = config.LOOKBACK_WINDOW
-        safety_factor = getattr(config, "GAP_DENSITY_SAFETY", 0.70)
-        eff_bars_per_day = max(avg_bars_per_day * safety_factor, 1e-6)
-        gap_days_raw = math.ceil(L / eff_bars_per_day)
-        margin_days  = getattr(config, "GAP_MARGIN_DAYS", 5)
-        min_gap_days = getattr(config, "MIN_GAP_DAYS", 7)
-        gap_days = max(gap_days_raw + margin_days, min_gap_days)
-        gap = pd.Timedelta(days=gap_days)
-        
-        val_start_date = pd.Timestamp("2025-07-01") + gap
-        val_start = int(dates.searchsorted(val_start_date, side="left"))
-        val_end   = len(df)
-        test_start = val_start
-        
-        print(f"\nCustom Single Fold geometry: train=[{train_start}:{train_end}] ({pd.Timestamp('2021-01-01').date()} -> {pd.Timestamp('2025-07-01').date()})")
-        print(f"  val/OOS=[{val_start}:{val_end}] ({val_start_date.date()} -> {dates[-1].date()})")
-    else:
-        train_start = 0
-        train_end, val_start, val_end, test_start = compute_split_indices(
-            total_len, config
-        )
-        print(f"\nWFV-aligned splits: train_end={train_end}, val=[{val_start}:{val_end}], test_start={test_start}, total={total_len}")
-
-    exp_val  = expected_num_windows(val_start,  val_end,   seq)
-    exp_test = expected_num_windows(test_start, total_len, seq)
-
-    # ── 7. DataLoaders using WFV-aligned indices ──────────────────────────────
-    _, val_loader, test_loader = create_fold_dataloaders(
-        features, targets,
-        train_indices=(train_start, train_end),
-        val_indices=(val_start, val_end),
-        test_indices=(test_start, total_len),
-        config=config,
-        feature_cols=feature_cols,
-        tokenizer=tokenizer,
-        ohlc_returns=ohlc_returns,
-    )
-
-    # ── 8. Load models and evaluate ──────────────────────────────────────────
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Device: {device}")
+    bundle = torch.load(bundle_path, map_location="cpu", weights_only=True)
+    feat_cols = bundle["feature_cols"]
+    horizons = bundle["horizons"]
+    primary_h = int(bundle["primary_horizon"])
+    primary_idx = horizons.index(primary_h)
+    scaler = FeatureScaler.from_dict(bundle["scaler"])
+    split_dates = bundle["split_dates"]
 
-    # ── 9. OHLC dict and indices for backtest ──────────────────────────────────
-    ohlc = {
-        "open":  df["open"].values,
-        "high":  df["high"].values,
-        "low":   df["low"].values,
-        "close": df["close"].values,
-        "atr":   df["atr"].values,
-    }
-    first_val_bar  = val_start  + seq - 1
-    first_test_bar = test_start + seq - 1
-
-    # ── 10. Evaluation of Final Model ──────────────────────────────────────────
-    model_path = "models/best_model_final.pth"
-    if not os.path.exists(model_path):
-        print(f"Error: Checkpoint {model_path} not found.")
-        return
-
-    print(f"\n>>> Evaluating Final Model: {model_path}")
-    model = _load_model(device, num_features=num_features, model_path=model_path)
-    
-    preds_val, spread_val   = run_inference(model, val_loader,  device, return_spread=True)
-    preds_test, _           = run_inference(model, test_loader, device, return_spread=True)
-
-    if spread_val.size > 0:
-        print(
-            f"\nVal spread qHi-qLo — mean: {spread_val.mean():.4f} | "
-            f"p50: {np.percentile(spread_val, 50):.4f} | "
-            f"p90: {np.percentile(spread_val, 90):.4f} | "
-            f"p99: {np.percentile(spread_val, 99):.4f}"
+    data_files = sorted(glob.glob(os.path.join(data_dir, "*.csv")))
+    fe = FeatureEngineer(FeatureConfig())
+    if fe.feature_columns != feat_cols:
+        raise ValueError(
+            f"Feature column mismatch between current FeatureEngineer ({len(feat_cols)} expected vs {len(fe.feature_columns)} built)."
         )
-        print("(Spread is diagnostic-only: policy tuning still uses the median score.)")
-    
-    # ── 11. Policy tuning on val ──────────────────────────────────────────────
-    best_th, best_bias, val_metrics = tune_policy_on_val(
-        preds_val, ohlc, first_val_bar, config
-    )
-    
-    # ── 12. Final test evaluation ─────────────────────────────────────────────
-    signals_test = make_signals(preds_test, best_th, best_bias)
-    pnl_test, executed_mask_test, _, _ = backtest_one_position(
-        signals_test,
-        ohlc["open"], ohlc["high"], ohlc["low"],
-        ohlc["close"], ohlc["atr"],
-        first_signal_bar_idx=first_test_bar,
-        max_hold=config.ORACLE_MAX_HOLD,
-        fee=config.FEE_PER_SIDE,
-        slippage=config.SLIPPAGE,
-        sl_atr_mult=config.ORACLE_SL_ATR_MULT,
-        tp_atr_mult=config.ORACLE_TP_ATR_MULT,
-        enable_trailing=config.ORACLE_ENABLE_TRAILING,
-        trail_atr_mult=config.ORACLE_TRAIL_ATR_MULT,
-    )
-    
-    test_metrics = get_metrics(pnl_test, executed_mask_test)
-    all_fold_results = [{
-        "fold": "Final",
-        "val_net_return": val_metrics["net_return"],
-        "test_net_return": test_metrics["net_return"],
-        "test_pf": test_metrics["profit_factor"],
-        "test_trades": test_metrics["num_trades"],
-        "test_wr": test_metrics["win_rate"]
-    }]
-    
-    print(f"Final Model Test Net Return: {test_metrics['net_return']:.4f} | PF: {test_metrics['profit_factor']:.2f}")
-    
-    del model
-    if device.type == "cuda":
-        torch.cuda.empty_cache()
 
-    # ── 13. Comparison Summary ──────────────────────────────────────────────────
-    if not all_fold_results:
-        print("No fold models found for evaluation.")
-        return
+    assets, _ = load_asset_panel(data_files, fe=fe, horizons=horizons, include_targets=True)
+    te_idx = build_split_indices(assets, start_date=split_dates["test_start"], stride=1, require_targets=True)
+    if len(te_idx) == 0:
+        raise RuntimeError(f"No held-out test rows on/after {split_dates['test_start']}.")
 
-    print("\n" + "=" * 60)
-    print(f"{'Fold':<6} | {'Val Net':<10} | {'Test Net':<10} | {'PF':<6} | {'Trades':<8} | {'WR':<6}")
-    print("-" * 60)
-    for res in all_fold_results:
-        print(f"{res['fold']:<6} | {res['val_net_return']:<10.4f} | {res['test_net_return']:<10.4f} | "
-              f"{res['test_pf']:<6.2f} | {res['test_trades']:<8} | {res['test_wr']:<6.1%}")
-    print("=" * 60)
+    X_te, y_te_all, fwd_te_all, d_te, a_te = collect_tabular_slice(assets, te_idx, scaler=scaler)
+    y_te = y_te_all[:, primary_idx]
+    fwd_te = fwd_te_all[:, primary_idx]
+
+    feat_tensors, tgt_tensors = build_scaled_asset_tensors(assets, scaler)
+    mu_raw, std_raw, prob_raw = _predict_bundle(bundle, feat_tensors, tgt_tensors, te_idx, device)
+
+    # Align predictions identically to collect_tabular_slice
+    a_ids = te_idx[:, 0]
+    bars = te_idx[:, 1]
+    pos_order = [np.flatnonzero(a_ids == a_idx) for a_idx in np.unique(a_ids)]
+    cat_pos = np.concatenate(pos_order)
+    date_parts = [assets[int(a_idx)].dates[bars[a_ids == a_idx]] for a_idx in np.unique(a_ids)]
+    dates_g = pd.DatetimeIndex(np.concatenate([d.values for d in date_parts]))
+    s_order = np.argsort(dates_g.values, kind="stable")
+    idx_map = cat_pos[s_order]
+    assert np.array_equal(dates_g[s_order].values, d_te.values), "Date alignment mismatch!"
+    mu_te = mu_raw[idx_map]
+    std_te = std_raw[idx_map]
+    prob_te = prob_raw[idx_map]
+
+    p_nn = mu_te[:, primary_idx]
+    ridge_coef = np.asarray(bundle["ridge"]["coef"], dtype=np.float64)
+    ridge_int = float(bundle["ridge"]["intercept"])
+    p_ridge = X_te @ ridge_coef + ridge_int
+
+    blend_w = bundle["blend_weights"]
+    ref_stds = bundle["blend_ref_stds"]
+    preds_map = {"lpatchtst": p_nn, "ridge": p_ridge}
+    # Optional standalone HGB baseline report
+    res_hgb = None
+    p_hgb = None
+    if os.path.exists(config.HGB_MODEL_PATH):
+        with open(config.HGB_MODEL_PATH, "rb") as f:
+            hgb_pack = pickle.load(f)
+        if hgb_pack.get("feature_cols") == feat_cols:
+            p_hgb = hgb_pack["model"].predict(X_te)
+            preds_map["hgb"] = p_hgb
+            pol_h = bundle.get("policy_hgb") or {"mode": "sign", "deadband": 0.0, "demean": False, "pred_mean": 0.0, "pred_std": 1.0, "rebalance_tod": config.REBALANCE_TOD}
+            res_hgb = backtest_panel_signals(
+                d_te, a_te, p_hgb, fwd_te,
+                cost_rt=config.ROUND_TRIP_COST,
+                mode=pol_h["mode"], deadband=pol_h["deadband"], demean=pol_h["demean"],
+                pred_mean=pol_h["pred_mean"], pred_std=pol_h["pred_std"],
+                rebalance_tod=pol_h.get("rebalance_tod", config.REBALANCE_TOD),
+                return_series=True,
+            )
+        else:
+            print("WARNING: hgb_baseline.pkl feature_cols mismatch — excluding HGB.")
+    elif "hgb" in blend_w:
+        print(f"WARNING: {config.HGB_MODEL_PATH} missing — renormalizing blend without HGB.")
+    active_w = {k: float(w) for k, w in blend_w.items() if k in preds_map and w > 0}
+    w_sum = sum(active_w.values()) or 1.0
+    p_blend = sum((w / w_sum) * (preds_map[k] / ref_stds[k]) for k, w in active_w.items())
+
+    policy_nn = bundle["policy"]
+    policy_ridge = bundle["policy_ridge"]
+    policy_blend = bundle["policy_blend"]
+
+    print("\n" + "=" * 86)
+    print(f"HELD-OUT TEST EVALUATION (test_start >= {split_dates['test_start']}, H={primary_h} bars, n={len(y_te):,})")
+    print("=" * 86)
+
+    # Multi-horizon IC diagnostics for LPatchTST
+    print("\nLPatchTST Multi-Horizon Test IC:")
+    h_ics = {}
+    for j, h in enumerate(horizons):
+        ic_j = _safe_corr(mu_te[:, j], y_te_all[:, j])
+        rk_j = _safe_rank_corr(mu_te[:, j], y_te_all[:, j])
+        dir_acc_j = float(((prob_te[:, j] > 0.5) == (y_te_all[:, j] > 0)).mean())
+        h_ics[str(h)] = {"ic": ic_j, "rank_ic": rk_j, "dir_acc": dir_acc_j}
+        print(f"  H={h:2d}: IC={ic_j:+.4f} | RankIC={rk_j:+.4f} | DirAcc={dir_acc_j*100:.1f}%")
+
+    # Primary model backtest
+    res_nn = backtest_panel_signals(
+        d_te, a_te, p_nn, fwd_te,
+        cost_rt=config.ROUND_TRIP_COST,
+        mode=policy_nn["mode"], deadband=policy_nn["deadband"], demean=policy_nn["demean"],
+        pred_mean=policy_nn["pred_mean"], pred_std=policy_nn["pred_std"],
+        rebalance_tod=policy_nn.get("rebalance_tod", config.REBALANCE_TOD),
+        return_series=True,
+    )
+    res_ridge = backtest_panel_signals(
+        d_te, a_te, p_ridge, fwd_te,
+        cost_rt=config.ROUND_TRIP_COST,
+        mode=policy_ridge["mode"], deadband=policy_ridge["deadband"], demean=policy_ridge["demean"],
+        pred_mean=policy_ridge["pred_mean"], pred_std=policy_ridge["pred_std"],
+        rebalance_tod=policy_ridge.get("rebalance_tod", config.REBALANCE_TOD),
+        return_series=True,
+    )
+    res_blend = backtest_panel_signals(
+        d_te, a_te, p_blend, fwd_te,
+        cost_rt=config.ROUND_TRIP_COST,
+        mode=policy_blend["mode"], deadband=policy_blend["deadband"], demean=policy_blend["demean"],
+        pred_mean=policy_blend["pred_mean"], pred_std=policy_blend["pred_std"],
+        rebalance_tod=policy_blend.get("rebalance_tod", config.REBALANCE_TOD),
+        return_series=True,
+    )
+
+    # Zero-tuned-policy raw sign check for LPatchTST (guards against policy overfitting)
+    raw_nn_m = backtest_panel_signals(
+        d_te, a_te, p_nn, fwd_te,
+        cost_rt=config.ROUND_TRIP_COST, mode="sign", deadband=0.0, demean=False,
+        pred_mean=0.0, pred_std=1.0, rebalance_tod=config.REBALANCE_TOD,
+    )["metrics"]
+
+    print(f"\nPortfolio Test Metrics (cost={config.ROUND_TRIP_COST*1e4:.1f} bps, rebal={config.REBALANCE_TOD}):")
+    rows_to_print = [
+        ("LPatchTST", p_nn, res_nn["metrics"]),
+        ("LPatch(raw)", p_nn, raw_nn_m),
+        ("Ridge", p_ridge, res_ridge["metrics"]),
+    ]
+    if res_hgb is not None and p_hgb is not None:
+        rows_to_print.append(("HGB", p_hgb, res_hgb["metrics"]))
+    rows_to_print.append(("Blend", p_blend, res_blend["metrics"]))
+    for lbl, pred, m in rows_to_print:
+        print(
+            f"  {lbl:11s} | IC={_safe_corr(pred, y_te):+.4f} RankIC={_safe_rank_corr(pred, y_te):+.4f} | "
+            f"Sharpe={m['sharpe']:+.2f} Sortino={m['sortino']:+.2f} AnnRet={m['ann_ret']:+.2%} "
+            f"MDD={m['max_dd']:.1%} Turn={m['turnover']:.2f} L={m['long_pct']:.0%} | BH={m['bh_sharpe']:+.2f} ({m['bh_ann_ret']:+.2%})"
+        )
+
+    # Cost sensitivity
+    cs_nn = cost_sensitivity_table(d_te, a_te, p_nn, fwd_te, policy_nn)
+    cs_blend = cost_sensitivity_table(d_te, a_te, p_blend, fwd_te, policy_blend)
+    print("\nCost Sensitivity (LPatchTST TEST):")
+    for r in cs_nn:
+        print(f"  {r['cost_bps']:4.1f} bps | Sharpe={r['sharpe']:+.2f} | AnnRet={r['ann_ret']:+.2%} | MDD={r['max_dd']:.1%}")
+
+    # Per-asset NIFTY 50 & average check
+    print("\nPer-Asset TEST IC (LPatchTST):")
+    per_asset = {}
+    for name in sorted(np.unique(a_te)):
+        m_a = a_te == name
+        ic_a = _safe_corr(p_nn[m_a], y_te[m_a])
+        ba = backtest_panel_signals(
+            d_te[m_a], a_te[m_a], p_nn[m_a], fwd_te[m_a],
+            cost_rt=config.ROUND_TRIP_COST,
+            mode=policy_nn["mode"], deadband=policy_nn["deadband"], demean=policy_nn["demean"],
+            pred_mean=policy_nn["pred_mean"], pred_std=policy_nn["pred_std"],
+            rebalance_tod=policy_nn.get("rebalance_tod", config.REBALANCE_TOD),
+        )["metrics"]
+        per_asset[str(name)] = {"ic": ic_a, "sharpe": ba["sharpe"], "bh_sharpe": ba["bh_sharpe"]}
+        print(f"  {name:20s}: IC={ic_a:+.4f} | Sharpe={ba['sharpe']:+.2f} | BH={ba['bh_sharpe']:+.2f}")
+
+    # Write results files
+    os.makedirs(config.RESULTS_DIR, exist_ok=True)
+    port_df = pd.DataFrame(
+        {
+            "date": res_nn["port_returns"].index,
+            "lpatchtst_ret": res_nn["port_returns"].values,
+            "ridge_ret": res_ridge["port_returns"].reindex(res_nn["port_returns"].index).fillna(0.0).values,
+            "blend_ret": res_blend["port_returns"].reindex(res_nn["port_returns"].index).fillna(0.0).values,
+            "buy_and_hold_ret": res_nn["bh_returns"].values,
+        }
+    )
+    port_df.to_csv(config.BACKTEST_CSV_PATH, index=False)
+
+    metrics_out = {
+        "split": split_dates,
+        "primary_horizon": primary_h,
+        "test_ic": _safe_corr(p_nn, y_te),
+        "test_rank_ic": _safe_rank_corr(p_nn, y_te),
+        "horizon_ics": h_ics,
+        "lpatchtst": res_nn["metrics"],
+        "lpatchtst_raw_sign": raw_nn_m,
+        "ridge": res_ridge["metrics"],
+        "hgb": res_hgb["metrics"] if res_hgb is not None else None,
+        "blend": res_blend["metrics"],
+        "blend_weights": blend_w,
+        "cost_sensitivity_lpatchtst": cs_nn,
+        "cost_sensitivity_blend": cs_blend,
+        "per_asset_lpatchtst": per_asset,
+    }
+    with open(config.TEST_METRICS_PATH, "w") as f:
+        json.dump(metrics_out, f, indent=2)
+
+    print(f"\nSaved metrics  -> {config.TEST_METRICS_PATH}")
+    print(f"Saved backtest -> {config.BACKTEST_CSV_PATH}")
+    return metrics_out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate saved LPatchTST bundle on held-out test split")
+    parser.add_argument("--bundle", default=config.MODEL_BUNDLE_PATH)
+    parser.add_argument("--data-dir", default=config.DATA_DIR)
+    args = parser.parse_args()
+    evaluate(bundle_path=args.bundle, data_dir=args.data_dir)
 
 
 if __name__ == "__main__":
-    evaluate()
+    main()
