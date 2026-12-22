@@ -420,7 +420,7 @@ def train_single_seed(
             n_steps += 1
             global_step += 1
 
-            is_mid_eval = (step_in_ep % eval_every == 0) and (step_in_ep < steps_per_ep)
+            is_mid_eval = (step_in_ep % eval_every == 0) and (steps_per_ep - step_in_ep >= max(1, eval_every // 2))
             is_end_eval = (step_in_ep == steps_per_ep)
             if is_mid_eval or is_end_eval:
                 ep_frac = (epoch - 1) + (step_in_ep / float(steps_per_ep))
@@ -519,6 +519,199 @@ def run_walk_forward_baselines(assets, feat_cols, primary_idx: int) -> None:
         print(f"  TOTAL {lbl:8s}: AnnRet={m['ann_ret']:+.2%} AnnVol={m['ann_vol']:.2%} Sharpe={m['sharpe']:+.2f} MDD={m['max_dd']:.1%}")
 
 
+def run_walk_forward_lpatchtst(
+    assets,
+    feat_cols: list[str],
+    horizons: list[int],
+    primary_idx: int,
+    device: torch.device,
+    amp_enabled: bool,
+    amp_dtype: torch.dtype,
+    epochs: int = 9,
+    n_seeds: int = 1,
+    batch_size: int = config.BATCH_SIZE,
+    lr: float = config.LEARNING_RATE,
+    train_stride: int = config.TRAIN_STRIDE,
+) -> dict:
+    """Strict zero-peek expanding walk-forward for LPatchTST (2019-2026).
+
+    For each test year Y:
+      - Fits scaler strictly on bars <= (Y-1)-12-15 (16-day purge gap).
+      - Trains fixed `epochs` with cosine decay + EMA (ZERO peeking at year Y!).
+      - Evaluates raw-sign & continuous predictions on year Y net of 4 bps.
+    """
+    from backtest_engine import compute_series_metrics
+
+    print("\n" + "=" * 84)
+    print(
+        f"LPATCHTST 8-YEAR EXPANDING WALK-FORWARD (zero-peek fixed {epochs} eps x {n_seeds} seed(s), "
+        f"lr={lr:.1e}, net {config.ROUND_TRIP_COST*1e4:.1f} bps)"
+    )
+    print("=" * 84)
+
+    all_nn_raw, all_nn_cont, all_r, all_bh = [], [], [], []
+    year_rows = []
+    for yr in config.WFV_TEST_YEARS:
+        tr_idx = build_split_indices(assets, end_date=f"{yr-1}-12-15", stride=train_stride, require_targets=True)
+        tr_tab = build_split_indices(assets, end_date=f"{yr-1}-12-15", stride=1, require_targets=True)
+        te_idx = build_split_indices(assets, start_date=f"{yr}-01-01", end_date=f"{yr}-12-31", stride=1, require_targets=True)
+        if len(tr_idx) < 5000 or len(te_idx) < 500:
+            continue
+
+        Xtr_r, ytr_a, _, _, _ = collect_tabular_slice(assets, tr_tab)
+        scaler = FeatureScaler(feat_cols, clip=config.SCALER_CLIP).fit(Xtr_r)
+        Xtr_s = scaler.transform(Xtr_r)
+        ytr_s = ytr_a[:, primary_idx]
+        Xte, yte_a, fwd_a, d_te, a_te = collect_tabular_slice(assets, te_idx, scaler=scaler)
+        yte = yte_a[:, primary_idx]
+        fwd = fwd_a[:, primary_idx]
+
+        # Fixed heavily-regularized Ridge reference
+        ridge = Ridge(alpha=2e6).fit(Xtr_s, ytr_s)
+        pr = ridge.predict(Xte)
+
+        # Pack assets for GPU gather
+        feat_tensors, tgt_tensors = build_scaled_asset_tensors(assets, scaler)
+        packed = _pack_assets_on_device(feat_tensors, tgt_tensors, seq_len=config.LOOKBACK_WINDOW, device=device)
+
+        # Align te_idx predictions to collect_tabular_slice order
+        a_ids = te_idx[:, 0]
+        bars = te_idx[:, 1]
+        uniq_a = np.unique(a_ids)
+        cat_pos = np.concatenate([np.flatnonzero(a_ids == a_idx) for a_idx in uniq_a])
+        dates_g = pd.DatetimeIndex(np.concatenate([assets[int(a_idx)].dates[bars[a_ids == a_idx]].values for a_idx in uniq_a]))
+        idx_map = cat_pos[np.argsort(dates_g.values, kind="stable")]
+
+        seed_preds = []
+        seed_tr_stds = []
+        t0 = time.time()
+        for s_i in range(n_seeds):
+            seed = config.SEED + yr * 10 + s_i
+            set_seed(seed)
+            rng = np.random.default_rng(seed)
+            drop_last = len(tr_idx) > batch_size
+            steps_per_ep = max(1, (len(tr_idx) // batch_size) if drop_last else math.ceil(len(tr_idx) / batch_size))
+            model = LPatchTST(
+                num_features=len(feat_cols),
+                seq_len=config.LOOKBACK_WINDOW,
+                patch_len=config.PATCH_LEN,
+                stride=config.STRIDE,
+                stem_dim=config.STEM_DIM,
+                d_model=config.D_MODEL,
+                n_heads=config.N_HEADS,
+                n_layers=config.N_LAYERS,
+                ffn_mult=config.FFN_MULT,
+                dropout=config.DROPOUT,
+                drop_path=config.DROP_PATH,
+                feat_drop=config.FEAT_DROP,
+                patch_drop=config.PATCH_DROP,
+                horizons=horizons,
+                use_last_bar_skip=config.USE_LAST_BAR_SKIP,
+                use_linear_skip=config.USE_LINEAR_SKIP,
+            ).to(device)
+            criterion = MultiTaskForecastLoss(horizons=horizons, primary_horizon=horizons[primary_idx]).to(device)
+            optimizer = torch.optim.AdamW(_split_decay_params(model, config.WEIGHT_DECAY), lr=lr)
+            scheduler = torch.optim.lr_scheduler.LambdaLR(
+                optimizer, _build_cosine_lambda(max(1, epochs * steps_per_ep), config.WARMUP_FRAC, config.MIN_LR_RATIO)
+            )
+            use_scaler = amp_enabled and amp_dtype == torch.float16
+            grad_scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
+            ema = ModelEMA(model, decay=config.EMA_DECAY)
+
+            for _ in range(epochs):
+                model.train()
+                for x, y, pad_mask in _iter_batches(
+                    packed, tr_idx, seq_len=config.LOOKBACK_WINDOW, batch_size=batch_size,
+                    shuffle=True, drop_last=drop_last, feature_noise_std=config.FEATURE_NOISE_STD,
+                    device=device, rng=rng,
+                ):
+                    optimizer.zero_grad(set_to_none=True)
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                        loss, _ = criterion(model(x, key_padding_mask=pad_mask), y)
+                    if not torch.isfinite(loss):
+                        continue
+                    if use_scaler:
+                        grad_scaler.scale(loss).backward()
+                        grad_scaler.unscale_(optimizer)
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), config.GRAD_CLIP)
+                        sb = grad_scaler.get_scale()
+                        grad_scaler.step(optimizer)
+                        grad_scaler.update()
+                        if grad_scaler.get_scale() >= sb:
+                            scheduler.step()
+                            ema.update(model)
+                    else:
+                        loss.backward()
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), config.GRAD_CLIP)
+                        optimizer.step()
+                        scheduler.step()
+                        ema.update(model)
+
+            # Evaluate EMA weights (zero peeking at year Y!)
+            model.load_state_dict({k: v.to(device) for k, v in ema.shadow.items()})
+            tr_mu_s, _, _, _ = predict_lpatchtst(
+                model, packed, tr_tab[::20], seq_len=config.LOOKBACK_WINDOW,
+                batch_size=config.EVAL_BATCH_SIZE, device=device,
+                amp_enabled=amp_enabled, amp_dtype=amp_dtype,
+            )
+            seed_tr_stds.append(float(max(np.std(tr_mu_s[:, primary_idx]), 1e-6)))
+            mu_raw, _, _, _ = predict_lpatchtst(
+                model, packed, te_idx, seq_len=config.LOOKBACK_WINDOW,
+                batch_size=config.EVAL_BATCH_SIZE, device=device,
+                amp_enabled=amp_enabled, amp_dtype=amp_dtype,
+            )
+            seed_preds.append(mu_raw[idx_map, primary_idx])
+
+        p_nn = np.mean(seed_preds, axis=0)
+        p_nn_tr_std = float(np.mean(seed_tr_stds))
+        # Also evaluate zero-parameter raw sign!
+        br_raw = backtest_panel_signals(d_te, a_te, p_nn, fwd, cost_rt=config.ROUND_TRIP_COST, mode="sign", return_series=True)
+        br_cont = backtest_panel_signals(
+            d_te, a_te, p_nn, fwd, cost_rt=config.ROUND_TRIP_COST,
+            mode="continuous", pred_std=p_nn_tr_std, return_series=True,
+        )
+        br_r = backtest_panel_signals(d_te, a_te, pr, fwd, cost_rt=config.ROUND_TRIP_COST, mode="sign", return_series=True)
+
+        all_nn_raw.append(br_raw["port_returns"])
+        all_nn_cont.append(br_cont["port_returns"])
+        all_r.append(br_r["port_returns"])
+        all_bh.append(br_raw["bh_returns"])
+
+        ic_nn = safe_corr(p_nn, yte)
+        rk_nn = safe_rank_corr(p_nn, yte)
+        ic_r = safe_corr(pr, yte)
+        dt = time.time() - t0
+        year_rows.append({
+            "year": yr, "ic_nn": ic_nn, "rank_ic_nn": rk_nn, "ic_ridge": ic_r,
+            "sh_nn_sign": br_raw["metrics"]["sharpe"], "sh_nn_cont": br_cont["metrics"]["sharpe"],
+            "sh_ridge": br_r["metrics"]["sharpe"], "sh_bh": br_raw["metrics"]["bh_sharpe"],
+            "ret_nn_sign": br_raw["metrics"]["cum_ret"], "ret_bh": br_raw["metrics"]["bh_cum_ret"],
+        })
+        print(
+            f"  {yr} ({dt:5.1f}s) | IC LP={ic_nn:+.4f} (Rk={rk_nn:+.4f}) R={ic_r:+.4f} | "
+            f"Sh LP(sign)={br_raw['metrics']['sharpe']:+.2f} LP(cont)={br_cont['metrics']['sharpe']:+.2f} "
+            f"R={br_r['metrics']['sharpe']:+.2f} BH={br_raw['metrics']['bh_sharpe']:+.2f} | "
+            f"Ret LP={br_raw['metrics']['cum_ret']:+.1%} BH={br_raw['metrics']['bh_cum_ret']:+.1%}",
+            flush=True,
+        )
+
+    totals = {}
+    print("-" * 84)
+    for lbl, lst in [("LP(sign)", all_nn_raw), ("LP(cont)", all_nn_cont), ("Ridge", all_r), ("Buy&Hold", all_bh)]:
+        if not lst:
+            continue
+        m = compute_series_metrics(pd.concat(lst))
+        totals[lbl] = m
+        print(f"  TOTAL {lbl:8s}: AnnRet={m['ann_ret']:+.2%} AnnVol={m['ann_vol']:.2%} Sharpe={m['sharpe']:+.2f} Sortino={m['sortino']:+.2f} MDD={m['max_dd']:.1%}")
+
+    out_wfv = os.path.join(config.RESULTS_DIR, "wfv_lpatchtst.json")
+    os.makedirs(config.RESULTS_DIR, exist_ok=True)
+    with open(out_wfv, "w") as f:
+        json.dump({"years": year_rows, "totals": totals, "config": {"epochs": epochs, "seeds": n_seeds, "lr": lr, "train_stride": train_stride}}, f, indent=2)
+    print(f"Saved 8-year LPatchTST WFV -> {out_wfv}")
+    return {"years": year_rows, "totals": totals}
+
+
 def _print_model_row(name: str, y_val, p_val, val_m, y_te, p_te, te_m) -> None:
     print(
         f"  {name:16s} | VAL IC={safe_corr(p_val, y_val):+.4f} Sh={val_m['sharpe']:+.2f} | "
@@ -532,6 +725,10 @@ def main() -> None:
     parser.add_argument("--data-dir", default=config.DATA_DIR)
     parser.add_argument("--smoke", action="store_true", help="Fast CPU verification run")
     parser.add_argument("--wfv", action="store_true", help="Run 2019-2026 walk-forward baseline check")
+    parser.add_argument("--wfv-nn", action="store_true", help="Run zero-peek 2019-2026 expanding WFV for LPatchTST")
+    parser.add_argument("--wfv-nn-only", action="store_true", help="Run --wfv-nn without overwriting saved bundle")
+    parser.add_argument("--wfv-nn-epochs", type=int, default=9)
+    parser.add_argument("--wfv-nn-seeds", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--seeds", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
@@ -565,6 +762,24 @@ def main() -> None:
 
     if args.wfv:
         run_walk_forward_baselines(assets, feat_cols, primary_idx)
+
+    if args.wfv_nn or args.wfv_nn_only:
+        run_walk_forward_lpatchtst(
+            assets=assets,
+            feat_cols=feat_cols,
+            horizons=horizons,
+            primary_idx=primary_idx,
+            device=device,
+            amp_enabled=amp_enabled,
+            amp_dtype=amp_dtype,
+            epochs=args.wfv_nn_epochs,
+            n_seeds=args.wfv_nn_seeds,
+            batch_size=batch_size,
+            lr=lr,
+            train_stride=train_stride,
+        )
+        if args.wfv_nn_only:
+            return
 
     # Strict purged calendar splits
     tr_idx_full = build_split_indices(assets, end_date=config.TRAIN_END_DATE, stride=1, require_targets=True)
