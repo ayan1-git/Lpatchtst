@@ -45,7 +45,7 @@ ASSET_PRESETS: dict[str, dict] = {
         "display_name": "Nifty Bank (BANKNIFTY)",
         "short_name": "BANKNIFTY",
         "lot_size": 30,
-        "csv_path": os.path.join(REPO_ROOT, "tv_eval", "fetched", "NSE_BANKNIFTY_30m.csv"),
+        "csv_path": os.path.join(REPO_ROOT, "tv_eval", "fetched", "NSE_DLY_BANKNIFTY_30m.csv"),
     },
     "FINNIFTY": {
         "key": "FINNIFTY",
@@ -53,7 +53,7 @@ ASSET_PRESETS: dict[str, dict] = {
         "display_name": "Nifty Financial Services (FINNIFTY)",
         "short_name": "FINNIFTY",
         "lot_size": 60,
-        "csv_path": os.path.join(REPO_ROOT, "tv_eval", "fetched", "NSE_CNXFINANCE_30m.csv"),
+        "csv_path": os.path.join(REPO_ROOT, "tv_eval", "fetched", "NSE_DLY_CNXFINANCE_30m.csv"),
     },
 }
 
@@ -117,6 +117,8 @@ DEFAULT_SETTINGS: dict = {
 
     # Model Toggles (sequential execution order)
     "enable_lpatchtst": True,
+    "quant_engine": "specialist_desk",  # "specialist_desk" (7-family desk!) | "lpatchtst" (single model)
+    "specialist_demean": False,         # raw-z won BOTH 8-yr WFV (+1.66 VT12) & 5-idx Aug-Dec 2026 (+1.88 VT12)
     "enable_kronos": True,
     "enable_gemini": True,
 
@@ -202,6 +204,7 @@ def sanitize_settings(raw: dict | None, base: dict | None = None) -> dict:
     bool_keys = {
         "keep_live_bar",
         "enable_lpatchtst",
+        "specialist_demean",
         "enable_kronos",
         "enable_gemini",
         "gemini_include_price_context",
@@ -217,6 +220,7 @@ def sanitize_settings(raw: dict | None, base: dict | None = None) -> dict:
         "research_provider": ("agy", "gemini_cli"),
         "agy_effort": ("", "low", "medium", "high", "xhigh"),
         "combine_mode": ("weighted_score", "majority_vote", "unanimous"),
+        "quant_engine": ("specialist_desk", "lpatchtst"),
         "hold_behavior": ("keep", "flatten"),
     }
     str_keys = {

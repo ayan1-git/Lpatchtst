@@ -320,12 +320,12 @@
 
   <!-- 3 INDEPENDENT MODEL CARDS -->
   <section class="models-grid">
-    <!-- LPatchTST -->
+    <!-- Quant Engine (7-Family Specialist Desk / LPatchTST) -->
     <div class="card">
       <div class="card-hdr">
         <div>
-          <h2 class="card-title">1. LPatchTST</h2>
-          <div class="sub">Run 04 · 3-seed sequence model</div>
+          <h2 class="card-title">1. Specialist Desk</h2>
+          <div class="sub">7 orthogonal families · VT12 overlay</div>
         </div>
         <span class="badge NA" id="lpBadge">IDLE</span>
       </div>
@@ -462,12 +462,14 @@
       <div>
         <h3 class="fg-title">Models (Run Sequentially)</h3>
         <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">
-          <label class="check-row"><input type="checkbox" id="s_enable_lpatchtst" /> LPatchTST</label>
+          <label class="check-row"><input type="checkbox" id="s_enable_lpatchtst" /> Quant Engine (Desk / LPatchTST)</label>
           <label class="check-row"><input type="checkbox" id="s_enable_kronos" /> Kronos</label>
           <label class="check-row"><input type="checkbox" id="s_enable_gemini" /> Gemini CLI</label>
         </div>
         <div class="form-grid">
-          <div class="field"><label>LPatchTST Deadband (z)</label><input id="s_lpatch_deadband" type="number" step="0.05" /></div>
+          <div class="field"><label>Quant Engine</label><select id="s_quant_engine"><option value="specialist_desk">7-Family Specialist Desk (default)</option><option value="lpatchtst">Single LPatchTST Only</option></select></div>
+          <div class="field" style="justify-content:flex-end"><label class="check-row"><input type="checkbox" id="s_specialist_demean" /> Causal 60d demean (recommended)</label></div>
+          <div class="field"><label>Quant Deadband (z)</label><input id="s_lpatch_deadband" type="number" step="0.05" /></div>
           <div class="field"><label>LPatchTST Device</label><select id="s_lpatch_device"><option value="cpu">cpu</option><option value="auto">auto</option><option value="cuda">cuda</option></select></div>
           <div class="field"><label>Kronos Pred Bars (13≈1d)</label><input id="s_kronos_pred_len" type="number" /></div>
           <div class="field"><label>Kronos Sample Count</label><input id="s_kronos_sample_count" type="number" /></div>
@@ -726,9 +728,21 @@
   }
 
   function renderModelCards(run) {
-    // 1. LPatchTST
+    // 1. Specialist Desk (7 families) OR Single LPatchTST
     const lp = run && run.lpatchtst;
-    if (lp && lp.status === "ok") {
+    if (lp && lp.status === "ok" && lp.family_slots) {
+      $("lpBadge").textContent = lp.signal; $("lpBadge").className = "badge " + badgeCls(lp.signal);
+      $("lpConfLbl").textContent = `Conf: ${(lp.confidence * 100).toFixed(0)}% | Score=${lp.desk_score >= 0 ? "+" : ""}${lp.desk_score} (${lp.agree_count}/${lp.total_slots})`;
+      $("lpTime").textContent = `${lp.elapsed_sec ?? "?"}s · ${lp.peer_count || 1} idx`;
+      $("lpConfBar").style.width = `${Math.round(lp.confidence * 100)}%`;
+      const rows = Object.entries(lp.family_slots).map(([fam, z]) => {
+        const d = z > 0 ? "LONG" : "SHORT";
+        return `<tr><td>${esc(fam)}</td><td class="num ${clsPnL(z)}">${z >= 0 ? "+" : ""}${Number(z).toFixed(2)}</td><td><span class="badge ${d}" style="padding:1px 5px;font-size:9.5px">${d}</span></td></tr>`;
+      }).join("");
+      $("lpBody").innerHTML =
+        `<table class="mini-tbl"><thead><tr><th>Family</th><th>z</th><th>Vote</th></tr></thead><tbody>${rows}</tbody></table>` +
+        `<div class="sub num" style="margin-top:6px">VT12 scale: <strong>${Number(lp.vt12_scale || 1).toFixed(2)}x</strong> (RV20=${((lp.rv20_ann || 0) * 100).toFixed(1)}%) · ${lp.demean ? "dm" : "raw"} · ${esc(lp.bar_time)}</div>`;
+    } else if (lp && lp.status === "ok") {
       $("lpBadge").textContent = lp.signal; $("lpBadge").className = "badge " + badgeCls(lp.signal);
       $("lpConfLbl").textContent = `Conf: ${(lp.confidence * 100).toFixed(0)}% | z=${lp.z_score >= 0 ? "+" : ""}${lp.z_score}`;
       $("lpTime").textContent = `${lp.elapsed_sec ?? "?"}s · ${lp.n_seeds}s`;
@@ -1182,7 +1196,7 @@
   const SETTING_KEYS = [
     "asset_key","symbol","display_name","data_source","fetch_count","csv_path","scroll_date","timeframe","keep_live_bar",
     "sizing_mode","lot_size","max_leverage","position_fraction","brokerage_rt_bps","exchange_sebi_gst_rt_bps","stamp_buy_bps","stt_sell_bps","slippage_rt_bps",
-    "enable_lpatchtst","enable_kronos","enable_gemini","lpatch_deadband","lpatch_device",
+    "enable_lpatchtst","quant_engine","specialist_demean","enable_kronos","enable_gemini","lpatch_deadband","lpatch_device",
     "kronos_pred_len","kronos_sample_count","kronos_lookback","kronos_temperature","kronos_signal_mode","kronos_threshold_bps",
     "gemini_model","gemini_auth_mode","gemini_approval_mode","gemini_timeout_sec","gemini_allowed_tools","gemini_include_price_context",
     "research_provider","agy_cli","agy_effort","research_system_prompt_path",

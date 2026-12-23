@@ -106,6 +106,10 @@ def get_chart_state(cli_path: str | None = None) -> dict:
     return _run_tv_cli(["state"], cli)
 
 
+def _sym_core(sym: str | None) -> str:
+    return str(sym or "").upper().replace("NSE_DLY:", "").replace("NSE:", "").strip()
+
+
 def set_symbol_and_timeframe(
     symbol: str | None = None,
     timeframe: str = "30",
@@ -114,9 +118,23 @@ def set_symbol_and_timeframe(
 ) -> dict:
     cli = find_mcp_cli(cli_path)
     if symbol:
+        want = _sym_core(symbol)
         _run_tv_cli(["symbol", symbol], cli, timeout=45)
         time.sleep(wait_sec)
-    state = _run_tv_cli(["state"], cli, timeout=30)
+        # Poll until TradingView actually finishes switching the chart symbol
+        state = _run_tv_cli(["state"], cli, timeout=30)
+        for _ in range(8):
+            if _sym_core(state.get("symbol")) == want:
+                break
+            time.sleep(1.0)
+            state = _run_tv_cli(["state"], cli, timeout=30)
+        if _sym_core(state.get("symbol")) != want:
+            raise RuntimeError(
+                f"TradingView chart did not switch to {symbol} (still on {state.get('symbol')}). "
+                "Aborting to avoid saving duplicate bars."
+            )
+    else:
+        state = _run_tv_cli(["state"], cli, timeout=30)
     if str(state.get("resolution", "")).strip() != str(timeframe).strip():
         _run_tv_cli(["timeframe", str(timeframe)], cli, timeout=45)
         time.sleep(wait_sec)
@@ -138,6 +156,18 @@ def scroll_to_load_history(
         print(f"  [warn] scroll {target_date} failed (continuing with loaded bars): {exc}")
 
 
+def _peek_last_bar(cli: str) -> tuple[float, int] | None:
+    try:
+        d = _run_tv_cli(["ohlcv", "-n", "3"], cli, timeout=30)
+        bars = d.get("bars") or []
+        if bars:
+            b = bars[-1]
+            return (round(float(b["close"]), 2), int(b["time"]))
+    except Exception:
+        pass
+    return None
+
+
 def fetch_tv_ohlcv(
     count: int = 5000,
     symbol: str | None = None,
@@ -149,6 +179,16 @@ def fetch_tv_ohlcv(
 ) -> tuple[pd.DataFrame, dict]:
     """Fetch up to 5000 bars from TradingView Desktop and normalize to IST tz-naive."""
     cli = find_mcp_cli(cli_path)
+    prev_state = None
+    prev_bar = None
+    if symbol:
+        try:
+            prev_state = _run_tv_cli(["state"], cli, timeout=20)
+        except Exception:
+            prev_state = None
+        if prev_state and _sym_core(prev_state.get("symbol")) != _sym_core(symbol):
+            prev_bar = _peek_last_bar(cli)
+
     state = set_symbol_and_timeframe(symbol=symbol, timeframe=timeframe, cli_path=cli)
     res_now = str(state.get("resolution", "")).strip()
     sym_now = str(state.get("symbol", symbol or "UNKNOWN"))
@@ -157,6 +197,21 @@ def fetch_tv_ohlcv(
             f"Chart resolution is '{res_now}' (expected '{timeframe}' = 30m). "
             "Switch the chart timeframe to 30m and retry."
         )
+
+    # Wait until TradingView replaces the previous symbol's cached bars over WebSocket
+    if prev_bar is not None:
+        switched_bars = False
+        for _ in range(15):
+            cur_bar = _peek_last_bar(cli)
+            if cur_bar is not None and cur_bar[0] != prev_bar[0]:
+                switched_bars = True
+                break
+            time.sleep(1.0)
+        if not switched_bars:
+            raise RuntimeError(
+                f"TradingView reported symbol={sym_now}, but bar close stayed {prev_bar[0]} "
+                "(stale bar cache from previous symbol). Retry once chart finishes loading."
+            )
 
     if scroll_date:
         scroll_to_load_history(scroll_date, cli_path=cli)

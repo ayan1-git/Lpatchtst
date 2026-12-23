@@ -317,29 +317,52 @@ class PipelineManager:
                 elapsed=time.time() - t0,
             )
 
-            # Step 2: LPatchTST (isolated subprocess -> frees all RAM on exit)
+            # Step 2: Quant Engine (7-Family Specialist Desk OR legacy LPatchTST; isolated subprocess!)
             if self._cancel_event.is_set():
                 raise RuntimeError("Cancelled by user.")
             if settings.get("enable_lpatchtst", True):
                 t1 = time.time()
-                self._set_step("lpatchtst", "running", "Running LPatchTST (3-seed ensemble)…")
-                cmd = [
-                    sys.executable, "-m", "paper_trader.workers.lpatchtst_worker",
-                    "--csv", LATEST_CSV_PATH,
-                    "--bundle", DEFAULT_LPATCH_BUNDLE,
-                    "--hgb", DEFAULT_HGB_PATH,
-                    "--deadband", str(settings["lpatch_deadband"]),
-                    "--device", str(settings["lpatch_device"]),
-                ]
-                lpatch_res = self._run_subprocess(cmd, cwd=REPO_ROOT, timeout=180, model_name="lpatchtst")
-                if lpatch_res.get("status") == "ok":
-                    self._set_step(
-                        "lpatchtst", "done",
-                        f"{lpatch_res['signal']} (z={lpatch_res['z_score']:+.2f}, conf={lpatch_res['confidence']:.2f})",
-                        elapsed=time.time() - t1,
-                    )
+                use_desk = (
+                    settings.get("quant_engine", "specialist_desk") == "specialist_desk"
+                    and os.path.isfile(os.path.join(REPO_ROOT, "models", "specialists_bundle.pt"))
+                )
+                if use_desk:
+                    self._set_step("lpatchtst", "running", "Running 7-Family Specialist Desk…")
+                    cmd = [
+                        sys.executable, "-m", "paper_trader.workers.specialist_desk_worker",
+                        "--csv", LATEST_CSV_PATH,
+                        "--deadband", str(settings["lpatch_deadband"]),
+                        "--demean", "1" if settings.get("specialist_demean", True) else "0",
+                        "--device", str(settings["lpatch_device"]),
+                    ]
+                    lpatch_res = self._run_subprocess(cmd, cwd=REPO_ROOT, timeout=240, model_name="specialist_desk")
+                    if lpatch_res.get("status") == "ok":
+                        self._set_step(
+                            "lpatchtst", "done",
+                            f"{lpatch_res['signal']} ({lpatch_res['agree_count']}/{lpatch_res['total_slots']} agree, VT12={lpatch_res['vt12_scale']:.2f}x)",
+                            elapsed=time.time() - t1,
+                        )
+                    else:
+                        self._set_step("lpatchtst", "error", str(lpatch_res.get("error", "failed"))[:160], elapsed=time.time() - t1)
                 else:
-                    self._set_step("lpatchtst", "error", str(lpatch_res.get("error", "failed"))[:160], elapsed=time.time() - t1)
+                    self._set_step("lpatchtst", "running", "Running LPatchTST (3-seed ensemble)…")
+                    cmd = [
+                        sys.executable, "-m", "paper_trader.workers.lpatchtst_worker",
+                        "--csv", LATEST_CSV_PATH,
+                        "--bundle", DEFAULT_LPATCH_BUNDLE,
+                        "--hgb", DEFAULT_HGB_PATH,
+                        "--deadband", str(settings["lpatch_deadband"]),
+                        "--device", str(settings["lpatch_device"]),
+                    ]
+                    lpatch_res = self._run_subprocess(cmd, cwd=REPO_ROOT, timeout=180, model_name="lpatchtst")
+                    if lpatch_res.get("status") == "ok":
+                        self._set_step(
+                            "lpatchtst", "done",
+                            f"{lpatch_res['signal']} (z={lpatch_res['z_score']:+.2f}, conf={lpatch_res['confidence']:.2f})",
+                            elapsed=time.time() - t1,
+                        )
+                    else:
+                        self._set_step("lpatchtst", "error", str(lpatch_res.get("error", "failed"))[:160], elapsed=time.time() - t1)
             else:
                 lpatch_res = {"status": "disabled", "model": "lpatchtst", "error": "disabled"}
                 self._set_step("lpatchtst", "skipped", "Disabled")
