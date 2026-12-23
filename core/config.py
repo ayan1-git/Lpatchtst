@@ -69,10 +69,10 @@ ORACLE_TRAIL_ATR_MULT = 2.5
 # Splits (calendar-aligned, strictly purged between splits)
 # ─────────────────────────────────────────────────────────────────────────────
 # Purge gap >= max(HORIZONS) + 13 bars (~5 trading days -> 16 calendar days).
-TRAIN_END_DATE = "2025-03-30"
-VAL_START_DATE = "2025-04-08"
-VAL_END_DATE = "2026-04-08"
-TEST_START_DATE = "2026-04-08"
+TRAIN_END_DATE = "2024-12-30"
+VAL_START_DATE = "2025-01-02"
+VAL_END_DATE = "2025-12-31"
+TEST_START_DATE = "2026-01-02"
 
 # Rolling expanding walk-forward years (for --wfv mode)
 WFV_TEST_YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
