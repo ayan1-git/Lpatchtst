@@ -1,0 +1,471 @@
+{
+  "version": 1,
+  "created_at": "2026-12-23 11:09:09 IST",
+  "updated_at": "2026-12-23 13:33:28 IST",
+  "settings": {
+    "symbol": "NSE:NIFTY",
+    "display_name": "NIFTY50",
+    "timeframe": "30",
+    "data_source": "tv",
+    "csv_path": "/home/ayanmarvin124/Lpatchtst/tv_eval/fetched/NSE_DLY_NIFTY_MID_SELECT_30m.csv",
+    "fetch_count": 2500,
+    "scroll_date": "",
+    "keep_live_bar": false,
+    "starting_capital": 1000000.0,
+    "sizing_mode": "lots",
+    "lot_size": 75,
+    "max_leverage": 3.0,
+    "position_fraction": 1.0,
+    "brokerage_rt_bps": 1.0,
+    "exchange_sebi_gst_rt_bps": 0.5,
+    "stamp_buy_bps": 0.2,
+    "stt_sell_bps": 2.0,
+    "slippage_rt_bps": 2.0,
+    "enable_lpatchtst": true,
+    "enable_kronos": true,
+    "enable_gemini": true,
+    "lpatch_deadband": 0.0,
+    "lpatch_device": "cpu",
+    "kronos_repo": "/home/ayanmarvin124/Desktop/Kronos_trading",
+    "kronos_lookback": 400,
+    "kronos_pred_len": 13,
+    "kronos_sample_count": 3,
+    "kronos_temperature": 0.6,
+    "kronos_top_p": 0.9,
+    "kronos_signal_mode": "blend",
+    "kronos_threshold_bps": 25.0,
+    "kronos_timeout_sec": 300,
+    "research_provider": "agy",
+    "agy_cli": "~/.gemini/bin/agy",
+    "agy_effort": "high",
+    "gemini_cli": "gemini",
+    "gemini_model": "",
+    "research_system_prompt_path": "/home/ayanmarvin124/Lpatchtst/paper_trader/research_system_prompt.md",
+    "gemini_auth_mode": "default",
+    "gemini_approval_mode": "yolo",
+    "gemini_allowed_tools": "google_web_search,web_fetch",
+    "gemini_include_price_context": true,
+    "gemini_timeout_sec": 120,
+    "combine_mode": "weighted_score",
+    "weight_lpatchtst": 0.4,
+    "weight_kronos": 0.3,
+    "weight_gemini": 0.3,
+    "score_threshold": 0.25,
+    "min_active_models": 1,
+    "hold_behavior": "keep",
+    "auto_execute": true
+  },
+  "account": {
+    "starting_capital": 1000000.0,
+    "cash": 1004616.3339437501,
+    "realized_pnl": 4616.332968750218,
+    "total_fees_inr": 1087.41605625,
+    "peak_equity": 1005452.4709750001,
+    "max_drawdown_pct": -0.2028779024999938,
+    "last_price": 25462.65,
+    "last_price_bar_time": "2026-12-23 13:15:00",
+    "last_price_updated_at": "2026-12-23 13:33:28 IST",
+    "last_price_source": "tv_live"
+  },
+  "position": null,
+  "trades": [
+    {
+      "id": "cc3c43c586",
+      "symbol": "NSE:NIFTY",
+      "side": "LONG",
+      "lots": 1,
+      "qty": 75.0,
+      "entry_time": "2026-12-23 12:05:21 IST",
+      "entry_bar_time": "2026-12-23 11:15:00",
+      "entry_price": 25386.6,
+      "exit_time": "2026-12-23 13:33:28 IST",
+      "exit_bar_time": "2026-12-23 13:15:00",
+      "exit_price": 25462.65,
+      "gross_pnl": 5703.75,
+      "fees_inr": 1087.42,
+      "net_pnl": 4616.33,
+      "return_pct": 0.2425,
+      "return_bps": 24.25,
+      "entry_reason": "Manual LONG",
+      "exit_reason": "Manual CLOSE",
+      "run_id": null,
+      "exit_run_id": null
+    }
+  ],
+  "runs": [
+    {
+      "id": "0c61cdf8c9",
+      "timestamp": "2026-12-23 12:02:01 IST",
+      "symbol": "NSE_DLY:NIFTY",
+      "data_source": "tv:NSE_DLY:NIFTY",
+      "bar_time": "2026-12-23 11:15:00",
+      "price": 25386.6,
+      "lpatchtst": {
+        "status": "ok",
+        "model": "lpatchtst",
+        "signal": "LONG",
+        "confidence": 0.125,
+        "position_weight": 1.0,
+        "bar_time": "2026-12-23 11:15:00",
+        "close": 25386.6,
+        "primary_horizon": 13,
+        "pred_mu": {
+          "4": 0.00156,
+          "13": 0.10552,
+          "26": 0.13021,
+          "52": 0.2154
+        },
+        "pred_std": {
+          "4": 1.16347,
+          "13": 1.27763,
+          "26": 1.34102,
+          "52": 1.37808
+        },
+        "prob_up": {
+          "4": 0.5189,
+          "13": 0.5364,
+          "26": 0.5516,
+          "52": 0.568
+        },
+        "z_score": 0.1733,
+        "deadband": 0.0,
+        "n_seeds": 3,
+        "ridge_mu": 0.09593,
+        "hgb_mu": 0.05055,
+        "device": "cpu",
+        "elapsed_sec": 3.95
+      },
+      "kronos": {
+        "status": "ok",
+        "model": "kronos",
+        "signal": "LONG",
+        "confidence": 1.0,
+        "signal_mode": "blend",
+        "threshold_bps": 25.0,
+        "bar_time": "2026-12-23 11:15:00",
+        "current_close": 25386.6,
+        "pred_end_close": 25719.08,
+        "pred_mean_close": 25574.97,
+        "pred_max_high": 25750.76,
+        "pred_min_low": 25427.67,
+        "diff_end_pts": 332.48,
+        "diff_mean_pts": 188.37,
+        "bps_end": 130.97,
+        "bps_mean": 74.2,
+        "score_bps": 108.26,
+        "pct_end": 1.3097,
+        "pred_len": 13,
+        "sample_count": 3,
+        "lookback": 400,
+        "device": "cpu",
+        "elapsed_sec": 45.52
+      },
+      "gemini": {
+        "status": "ok",
+        "source": "agy:default",
+        "signal": "HOLD",
+        "decision": "HOLD",
+        "confidence": 0.52,
+        "horizon": "1 trading day (~13 x 30m bars)",
+        "technical_score": -0.35,
+        "fundamental_score": 0.1,
+        "macro_flow_score": -0.6,
+        "summary": "HOLD NIFTY50 (NSE:NIFTY) over the next ~1 trading day: although macro/flow headwinds (Brent $93-$94/bbl, US 10Y >5.0%, DXY ~106.2, USD/INR ~92.50-92.78, FII ~77% short index futures) and technical weakness below 25,446-25,510 bias the index lower, standing aside is warranted ahead of tonight's clustered US Nov PCE, Q3 GDP, Durable Goods, and Jobless Claims releases (7:00 PM IST) entering a holiday-thinned Dec 24 session before the Dec 25 closure. Meanwhile, subdued India VIX (~13.38), near-oversold RSI (~36-38), steady DII cash buying (+Rs 3,331 cr), fair valuations (~20.7-20.8x P/E), and resilient broader markets cushion downside near Dec 22's 25,248 low. Invalidation: a sustained break and close below 25,248 confirms bearish continuation toward 25,000, while reclaiming 25,610 (20-DMA/50-EMA zone) negates immediate downside pressure.",
+        "key_factors": [
+          "Bearish macro and flow headwinds: Brent crude sits near $93-$94/bbl, US 10Y Treasury yields hold at 5.01%-5.03% post the Fed's Dec 9 +25 bps hike (4.00%-4.25%), DXY is near 106.18-106.20, and USD/INR weakened to Rs 92.50-92.78 (sixth straight session of decline).",
+          "Divergent institutional positioning: On Dec 22, FIIs sold Rs 2,534.31 cr in cash and held heavily skewed index futures (~23%-23.4% long vs ~77% short; +5,528 short vs +947 long contracts), but DIIs bought Rs 3,331.44 cr (combined net +Rs 797.13 cr).",
+          "Technical structure & breadth: At 11:15 IST bar close (25,386.60), Nifty 50 trades below prev_day_close (25,446.15), session_open (25,409.75), 20-DMA (~25,480-25,510), and 50-EMA (~25,600) on weak breadth (14 advances / 36 declines; IT down ~1%), though 14-day RSI (~36-38), low I",
+          "Derivatives positioning (Dec 29 monthly expiry): Spot has slipped below the highest Put OI strike (25,500) and Max Pain (25,450), with PCR at ~0.75-0.77 and highest Call OI at 26,000, creating range/pin tension around 25,250-25,500.",
+          "Constructive domestic growth & fair valuation: Q2 FY27 GDP printed 7.9% (RBI FY27 forecast 7.5%), HSBC Dec Flash Composite PMI hit 58.2 (7-month high), and Nifty 50 P/E sits at ~20.7-20.8x (5%-10% below 5Y/10Y medians), offset by RBI's Dec 4 +50 bps hike to 6.00% after Nov CPI re",
+          "Imminent binary event cluster: Tonight (Dec 23, 7:00 PM IST / 8:30 AM ET) brings US Nov PCE inflation, Q3 2026 GDP (third estimate), Durable Goods Orders, and Jobless Claims ahead of a shortened US Christmas Eve session (Dec 24) and NSE/BSE/US market closure on Dec 25."
+        ],
+        "risks": [
+          "Overnight gap risk from the Dec 23 7:00 PM IST US macro cluster (Nov PCE, Q3 GDP, Durable Goods, Jobless Claims): a softer PCE print could spark a sharp short-covering squeeze given crowded FII shorts (~77%), while a hot print could break 25,248 toward 25,000.",
+          "Holiday-thinned liquidity on Dec 24 (Christmas Eve, ahead of Dec 25 closure) can amplify intraday noise and slippage beyond the ~6 bps round-trip futures cost hurdle.",
+          "Minor price-feed discrepancy: the provided Dec 22 snapshot prev_day_close is 25,446.15 versus web-reported Dec 22 Nifty 50 close of 25,465.20; intraday option-chain OI shifts on Dec 23 are also not available tick-by-tick.",
+          "Escalating West Asia shipping/geopolitical tensions pushing Brent further above $94/bbl or fresh US semiconductor export-restriction headlines weighing further on Nifty IT heavyweights."
+        ],
+        "sources": [
+          "Business Standard - Stock Market Live Dec 23, 2026: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGcj2hK3KkdL-2qNAaA7yn5LqJEOgBpxFcNvgP0t5DEZejhwK0t5DEZejhwK0Sd9r_5Y2pYPsKhjVudq6N-vTUxoz9s0EzMYatT_twLo1P7FXM_0t_BqJCQCkRWaYUUVo9zhgBGJy0R_o4xO5VJwSPzyCKCrexSG",
+          "ET Now News - Dec 23, 2026 Market Snapshot: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFH920ii7DOxTlb_GBixvZeOjVyUKZU94Cm4zhFu_4LKTCV1JhcFI7lpzQ-1oXs6guVLqgBv7BBvxYmclj4F6OOPoEm7e-6owlbFLn6NDXi_7JAoKbjL-roFYsMMqI6jWw_mZohva7XRWEgm5Os9O1kiGBAMTLh7oXwWPGcb",
+          "NSE India / Quantsapp - FII/DII Cash Data Dec 22, 2026: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEfp6PsXnl4hQf2zq-hb89Hpvrk9ygHp9ka2GFc2NR4DVr6oym1IoRdpwINSGEco69Mu7YNQHTJZQO6D2yv2f6b36Sozks6iOcJCwnXUbRvPz-q7YwCL-A=",
+          "Orderflow / Tapetide - FII Index Futures Positioning Dec 22, 2026: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEj95rB9w7a5khArfMApg-Snbxgc7Dy_Fyvae00Yw1ckfSXNWyj1MYL9ISOQhUIFFQ0iMsOQQJuxrp4wojJJudVbl-7k9TQBIerOX1_sXC7qBcV0-QpI6vJTqyE3g==",
+          "HDFC Sky / Upstox - India VIX & Nifty 50 Technical Levels Dec 23, 2026: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHjTRLPTVwAjBfnvMFV3sDaBVHVEByntD4URlD2mMyVN1dPZQCb6km-VPLLv89SGAbRnxDkWaMVJW0QMNGS9x6sDPQzregbReLaJdE7jZCTuEWNVscfiILDZ71eDfW_BYIpK3iE2if0R",
+          "EquityPandit - Nifty 50 OHLC Dec 22, 2026: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHdgIEsZ2XI4LwjhYpekzY1EhxDXjnbeFkVZa90rX1adHgfFFdJaHaY1pKeasojsRvVwGDBCA1rgU54YrrEbAWTTIVqGjyXf7zOG9u7WwMH5z9Bh3M9XFXkqMYwvTNeyskJg9CV-_SsbCHGobyp7vcXaB0AprCJpPU6g8IJOQ",
+          "Quantsapp / FnOScan - Nifty 50 Dec 29, 2026 Option Chain & PCR: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFCnIvZlVJyhO1FEWstaRKgQRa1XGNusC2C0j2Vy8HDpsiuzYE69yMO0nxnHE3XAQtbIHbpLqifcQzNb70jaOpgPQ-s3y6Alzx8vdswBKC7SfszTUm2RnV1YgT26xLRkSWbJsbx",
+          "Trading Economics - US 10Y Yield & DXY Dec 23, 2026: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGuH0utslNNaylbwoPBXUZdzV1GnDc8rin11VTFXcRluP_KQe1CkpONizWpzprb-lCDDJYslp-An6kExI6Jg_k3hA5UE8GcZnK7CsCVMYMF8p_TzT9_ilIyz7NXyS0IDjp6KVQ4dFTNsTgrObKAof9JoxVfFMc="
+        ],
+        "blind_to_models": true,
+        "elapsed_sec": 84.42
+      },
+      "combined": {
+        "decision": "LONG",
+        "mode": "weighted_score",
+        "score": 0.35,
+        "score_threshold": 0.25,
+        "active_count": 3,
+        "long_votes": 2,
+        "short_votes": 0,
+        "hold_votes": 1,
+        "votes": [
+          {
+            "model": "lpatchtst",
+            "active": true,
+            "signal": "LONG",
+            "direction": 1.0,
+            "confidence": 0.125,
+            "weight": 0.4,
+            "contribution": 0.05,
+            "norm_weight": 0.4
+          },
+          {
+            "model": "kronos",
+            "active": true,
+            "signal": "LONG",
+            "direction": 1.0,
+            "confidence": 1.0,
+            "weight": 0.3,
+            "contribution": 0.3,
+            "norm_weight": 0.3
+          },
+          {
+            "model": "gemini",
+            "active": true,
+            "signal": "HOLD",
+            "direction": 0.0,
+            "confidence": 0.52,
+            "weight": 0.3,
+            "contribution": 0.0,
+            "norm_weight": 0.3
+          }
+        ],
+        "rationale": "Weighted score +0.350 vs \u00b10.25 (2L / 0S / 1H across 3 active)."
+      },
+      "execution": {
+        "action_taken": "BLOCKED_SIZE",
+        "previous_side": "FLAT",
+        "target_signal": "LONG",
+        "price": 25386.6,
+        "bar_time": "2026-12-23 11:15:00",
+        "closed_trade": null,
+        "opened_position": null,
+        "warning": "1 lot notional (\u20b93,046,392) exceeds allowed notional (\u20b93,000,000). Increase capital or max leverage, or switch to fractional sizing."
+      }
+    },
+    {
+      "id": "f4d27ddd01",
+      "timestamp": "2026-12-23 11:11:39 IST",
+      "symbol": "NSE_DLY:NIFTY_MID_SELECT",
+      "data_source": "tv:NSE_DLY:NIFTY_MID_SELECT",
+      "bar_time": "2026-12-23 09:45:00",
+      "price": 14210.7,
+      "lpatchtst": {
+        "status": "ok",
+        "model": "lpatchtst",
+        "signal": "SHORT",
+        "confidence": 0.167,
+        "position_weight": -1.0,
+        "bar_time": "2026-12-23 09:45:00",
+        "close": 14210.7,
+        "primary_horizon": 13,
+        "pred_mu": {
+          "4": -0.03254,
+          "13": 0.06005,
+          "26": 0.11404,
+          "52": 0.20992
+        },
+        "pred_std": {
+          "4": 1.21349,
+          "13": 1.30291,
+          "26": 1.37178,
+          "52": 1.40187
+        },
+        "prob_up": {
+          "4": 0.5188,
+          "13": 0.5355,
+          "26": 0.5474,
+          "52": 0.5774
+        },
+        "z_score": -0.2662,
+        "deadband": 0.0,
+        "n_seeds": 3,
+        "ridge_mu": 0.02045,
+        "hgb_mu": -0.08761,
+        "device": "cpu",
+        "elapsed_sec": 3.92
+      },
+      "kronos": {
+        "status": "ok",
+        "model": "kronos",
+        "signal": "LONG",
+        "confidence": 1.0,
+        "signal_mode": "blend",
+        "threshold_bps": 25.0,
+        "bar_time": "2026-12-23 09:45:00",
+        "current_close": 14210.7,
+        "pred_end_close": 14467.84,
+        "pred_mean_close": 14372.36,
+        "pred_max_high": 14477.97,
+        "pred_min_low": 14224.76,
+        "diff_end_pts": 257.14,
+        "diff_mean_pts": 161.66,
+        "bps_end": 180.95,
+        "bps_mean": 113.76,
+        "score_bps": 154.07,
+        "pct_end": 1.8095,
+        "pred_len": 13,
+        "sample_count": 3,
+        "lookback": 400,
+        "device": "cpu",
+        "elapsed_sec": 32.94
+      },
+      "gemini": {
+        "status": "ok",
+        "source": "agy:default",
+        "signal": "SHORT",
+        "decision": "SHORT",
+        "confidence": 0.52,
+        "horizon": "1 trading day (~13 x 30m bars)",
+        "technical_score": -0.45,
+        "fundamental_score": -0.15,
+        "macro_flow_score": -0.6,
+        "summary": "Tactical SHORT bias on MIDCPNIFTY over the next ~1 trading day given aligned bearish pressure across technicals, macro/global cues, FII positioning, and derivatives (PCR ~0.64). Price rejected 14,303.10 and closed the 09:45 30m bar at 14,210.70 (-0.34% vs prev close 14,259.00, near day's low 14,205.80) inside a three-day lower-high/lower-low sequence, pressured by Brent crude spiking to ~$93-94/bbl on Strait of Hormuz disruptions, US 10Y yield above 5.0%, USD/INR weakening to ~92.95, Nasdaq -1.1%, and heavy two-day FII cash/futures selling (-Rs 11,964 Cr cash over Dec 21-22; ~77% index-futures short). Conviction is capped at moderate (0.52) due to aggressive DII cash absorption, nearby support at 14,124 (Dec 22 low) with RSI 37-40, and tonight's front-loaded US Core PCE/GDP/Jobless Claims release (19:00 IST) ahead of holiday-thinned Dec 24 trade; downside targets 14,124 then 14,000, while sustained trade back above 14,305-14,320 invalidates the immediate bearish setup.",
+        "key_factors": [
+          "Technical structure & breadth: MIDCPNIFTY fell from 14,622.85 (Dec 21 high) and 14,434.60 (Dec 22 high) to reject 14,303.10 today and close the 09:45 30m bar at 14,210.70 (-0.34% vs prev close 14,259.00, near day's low 14,205.80). Daily RSI(14) is weak at 37-40 with negative MACD",
+          "Macro & geopolitical shock: Brent crude spiked ~3.6% to ~$93-94/bbl (WTI ~$84.3-$84.5) on Strait of Hormuz tanker/mine attacks and Houthi strikes on Saudi energy infrastructure; US 10Y Treasury yield holds above 5.0% (5.01%-5.03%), DXY is elevated near 105.90-106.25, and USD/INR ",
+          "Global equity cues: Wall Street pulled back on Dec 22 led by Nasdaq -1.1% (24,745.98) after unanimous US House approval of tighter China AI chip export controls; S&P 500 fell 0.4% (7,318.07), dragging Nifty IT lower by 0.7%-1% on Dec 23 morning.",
+          "Institutional flows & positioning: FIIs turned aggressive cash sellers over the last two sessions (-Rs 9,429.67 Cr Dec 21, -Rs 2,534.31 Cr Dec 22; combined -Rs 11,964 Cr), though DIIs strongly cushioned with +Rs 7,654.64 Cr and +Rs 3,331.44 Cr (+Rs 10,986 Cr). In NSE index future",
+          "Domestic policy & valuation context: RBI MPC hiked the repo rate 50 bps to 6.00% on Dec 2-4 (cumulative 75 bps tightening) with a 'Calibrated Tightening' stance after Oct CPI breached 6.1%, pressuring MIDCPNIFTY's ~39.55% Financial Services weight. Offsets include strong Q2 real ",
+          "Derivatives & holiday calendar: Dec 29 monthly expiry MIDCPNIFTY option chain reflects cautious positioning with PCR ~0.64, Max Pain 14,400, Max Call OI 15,000, and Max Put OI 14,000. NSE is closed Friday Dec 25 for Christmas, and US/European markets face early close on Thursday "
+        ],
+        "risks": [
+          "Front-loaded US macro binary event tonight (Dec 23, 19:00 IST / 8:30 AM ET): Final Q3 GDP, November Core PCE Price Index, Initial Jobless Claims (shifted from Thursday), Durable Goods, and EIA Crude Inventories could trigger sharp overnight whipsaws ahead of holiday-thinned Dec 2",
+          "Strong DII dip-buying (+Rs 10,986 Cr over Dec 21-22) and non-stretched midcap valuation (~28.87 P/E) plus nearby Dec 22 low support at 14,124 (RSI 37-40) can trigger sharp intraday short-covering bounces; Dec 23 morning saw Nifty Midcap 100 mildly outperform headline Nifty 50.",
+          "Live intraday same-day data limitations: exact live Dec 23 25-stock MIDCPNIFTY A/D breadth, post-09:45 bar prints, and real-time intraday option chain OI changes are not directly available; cited option chain (PCR 0.64, Max Pain 14,400) reflects snapshot around 14,295 spot and Mi",
+          "Fluid Middle East geopolitical headlines (Strait of Hormuz shipping disruption) create two-way gap risk if tensions either escalate further or abruptly de-escalate."
+        ],
+        "sources": [
+          "NSE India Provisional FII/DII Trading Activity (22 Dec 2026) - nseindia.in / jivanimarkets.com / groww.in",
+          "NSE Nifty Midcap Select Constituents & Holiday Calendar (2026) - nseindia.com / niftyindices.com",
+          "Indian Stock Market Live Updates (23 Dec 2026) - business-standard.com / financialexpress.com / economictimes.com / thehindu.com / indiatimes.com",
+          "Nifty Midcap Select Historical & Technical Data (21-23 Dec 2026) - investing.com / upstox.com / dhan.co / kotakneo.com",
+          "India VIX & Nifty Midcap 100 Breadth (22-23 Dec 2026) - niftytrader.in / alphave.in / hdfcsky.com / oquilia.com",
+          "FII Index Futures Long-Short Ratio (22 Dec 2026) - orderflow.in / tapetide.com",
+          "MIDCPNIFTY Dec 29 2026 Option Chain (PCR/Max Pain/OI) - anandrathi.com / quantsapp.com",
+          "RBI MPC Monetary Policy Resolution (Dec 2-4, 2026) - rbi.org.in / hdfcfund.com"
+        ],
+        "blind_to_models": true,
+        "elapsed_sec": 91.47
+      },
+      "combined": {
+        "decision": "HOLD",
+        "mode": "weighted_score",
+        "score": 0.0772,
+        "score_threshold": 0.25,
+        "active_count": 3,
+        "long_votes": 1,
+        "short_votes": 2,
+        "hold_votes": 0,
+        "votes": [
+          {
+            "model": "lpatchtst",
+            "active": true,
+            "signal": "SHORT",
+            "direction": -1.0,
+            "confidence": 0.167,
+            "weight": 0.4,
+            "contribution": -0.0668,
+            "norm_weight": 0.4
+          },
+          {
+            "model": "kronos",
+            "active": true,
+            "signal": "LONG",
+            "direction": 1.0,
+            "confidence": 1.0,
+            "weight": 0.3,
+            "contribution": 0.3,
+            "norm_weight": 0.3
+          },
+          {
+            "model": "gemini",
+            "active": true,
+            "signal": "SHORT",
+            "direction": -1.0,
+            "confidence": 0.52,
+            "weight": 0.3,
+            "contribution": -0.156,
+            "norm_weight": 0.3
+          }
+        ],
+        "rationale": "Weighted score +0.077 vs \u00b10.25 (1L / 2S / 0H across 3 active)."
+      },
+      "execution": {
+        "action_taken": "HELD_FLAT",
+        "previous_side": "FLAT",
+        "target_signal": "HOLD",
+        "price": 14210.7,
+        "bar_time": "2026-12-23 09:45:00",
+        "closed_trade": null,
+        "opened_position": null,
+        "warning": null
+      }
+    }
+  ],
+  "equity_curve": [
+    {
+      "time": "2026-12-23 11:09:09 IST",
+      "equity": 1000000.0,
+      "price": null,
+      "event": "init"
+    },
+    {
+      "time": "2026-12-23 11:11:39 IST",
+      "equity": 1000000.0,
+      "price": 14210.7,
+      "event": "HELD_FLAT"
+    },
+    {
+      "time": "2026-12-23 12:02:01 IST",
+      "equity": 1000000.0,
+      "price": 25386.6,
+      "event": "BLOCKED_SIZE"
+    },
+    {
+      "time": "2026-12-23 12:05:21 IST",
+      "equity": 999628.72,
+      "price": 25386.6,
+      "event": "OPEN_LONG"
+    },
+    {
+      "time": "2026-12-23 12:07:02 IST",
+      "equity": 997971.22,
+      "price": 25364.5,
+      "event": "mtm:tv_live"
+    },
+    {
+      "time": "2026-12-23 13:26:46 IST",
+      "equity": 1005452.47,
+      "price": 25464.25,
+      "event": "mtm:tv_live"
+    },
+    {
+      "time": "2026-12-23 13:28:21 IST",
+      "equity": 1004829.97,
+      "price": 25455.95,
+      "event": "mtm:tv_live"
+    },
+    {
+      "time": "2026-12-23 13:33:19 IST",
+      "equity": 1005332.47,
+      "price": 25462.65,
+      "event": "mtm:tv_live"
+    },
+    {
+      "time": "2026-12-23 13:33:28 IST",
+      "equity": 1004616.33,
+      "price": 25462.65,
+      "event": "CLOSED_LONG"
+    }
+  ]
+}

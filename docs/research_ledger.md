@@ -71,3 +71,18 @@
     - `2026`: IC `+0.0521 / +0.0391` | Sh `-0.01 / +0.35 / +0.24 / -2.67`
   - **TOTAL (2019–2026):** `LP(sign)` `+15.74%` / Sh `+1.03` / MDD `-31.1%`; `LP(cont)` `+13.63%` / Sh `+1.01` / MDD `-27.4%`; `Ridge` `+17.36%` / Sh `+1.10` / MDD `-27.3%`; `Buy&Hold` `+11.55%` / Sh `+0.64` / MDD `-43.2%`.
 - **Verdict:** **VALIDATED** — honest long-run Sharpe expectation for current single-asset OHLC features is **`~1.0–1.2`** (not Run 04's `+3.0`, which benefited from `<=2022` balanced regime training + 3-seed ensembling). Adding `2023–2024` bull data diluted `2026` short-side performance for both `LPatchTST` and `Ridge`. Next high-ROI levers: (1) 3-model ensemble + vol-targeting, (2) cross-sectional/market-breadth features, (3) rolling/regime-balanced training window, (4) paper trading.
+
+## 2026-12-23
+### Run 05: Phase 1 + Phase 2 Specialists & Meta-Blender Zero-Peek 8-Yr WFV (`2019–2026`, 4 bps, `11:15`)
+- **Δ Code:** Added isolated `core/specialists/` (`extra_features.py`: +17 strictly causal XS/breadth + CUSUM/drawdown features `37 → 54`, bit-exact causality verified; `tabular_models.py`: `Ridge`, `Huber`, `ElasticNet`, `HGB_d3`, `HGB_d5`, `TabM_lite` K=8 BatchEnsemble MLP; `jump_model.py`: causal 3-state Statistical Jump Model; `benchmark_wfv.py`: 8-year zero-peek referee). Saved `results/specialists_wfv.json`.
+- **Feature Ablation (`v3_base_37f` vs `v4_xs_cpd_54f`, net 4 bps, 2019–2026):**
+  - `v3_base_37f`: `Ridge` IC `+0.0715` / Sh `+1.10` / MDD `-27.3%` (`VT12 +1.34 / -21.2%`); `HGB_d3` IC `+0.0830` / Sh `+0.82` / MDD `-33.8%` (`VT12 +1.05 / -25.4%`); `TabM_lite` IC `+0.0583` / Sh `+0.98` / MDD `-27.4%` (`VT12 +1.32 / -17.2%`).
+  - `v4_xs_cpd_54f`: `Ridge` IC `+0.0721` / Sh **`+1.16`** / MDD **`-24.2%`** (`VT12 +1.36 / -19.0%`); `Huber` `+0.0578` / `+1.02` (`VT12 +1.30`); `ElasticNet` `+0.0629` / `+0.82` (`VT12 +1.18`); `HGB_d3` `+0.0774` / `+0.49` (but `2026 IC=+0.160`); `HGB_d5` `+0.0750` / `+0.29` (but `2026 IC=+0.162, Sh=+2.07`); `TabM_lite` `+0.0624` / `+0.74` (but `2026 IC=+0.190, Sh=+1.01`).
+  - `Buy&Hold`: `+11.55%` / Sh `+0.64` / MDD `-43.2%`.
+- **Causal Meta-Blenders (`v4_xs_cpd_54f`, 11:15, 4 bps):**
+  - `EW Core (4)`: **IC `+0.1042`**, Sh `+0.96`, **`VT12 Sh +1.49` (`-24.8%`)**
+  - `Equal-Weight (All)`: IC `+0.0994`, Sh `+1.04`, **`VT12 Sh +1.49` (`-23.6%`)**
+  - `Rolling-IC 60d / 120d`: IC `+0.0972 / +0.0961`, `VT12 Sh +1.46 / +1.44`
+  - `JumpModel-3S (shrunk)`: IC `+0.0982`, `VT12 Sh +1.44`
+- **Orthogonality & Incremental OLS (`v4_xs_cpd_54f`):** `corr(Ridge, TabM_lite) = +0.362`; `t-stats`: `Ridge +20.09`, **`TabM_lite +15.01`**, `HGB_d5 +6.43`, `HGB_d3 +6.12`, `Huber -0.68`, `ElasticNet -5.32`.
+- **Verdict:** **KEEP** `Ridge (v4)`, `TabM_lite`, `HGB`, and **causal 20-day Volatility Targeting (`+0.20` to `+0.53` Sharpe across every model)**. **DROP** `Huber` & `ElasticNet` (redundant). Keep **Equal-Weight** combiner (beat Rolling-IC & JumpModel-3S). Note: give trees/MLPs `v3` when train history is short (`<2022`), or `v4` only with sufficient multi-regime history (`2024–2026`). Ready for **Phase 3 Kaggle GPU** (`CatBoost`, `LightGBM`, `MASTER`-lite, `Momentum-TCN`, constrained `TimeMixer`-lite + `LPatchTST`).
