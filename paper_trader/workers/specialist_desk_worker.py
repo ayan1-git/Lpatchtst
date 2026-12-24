@@ -112,7 +112,12 @@ def run_worker(args: argparse.Namespace) -> dict:
 
     slots = build_family_slots(p_d if args.demean else p_z)
     slot_scores = {k: round(float(df.iloc[-1, 0]), 3) for k, df in slots.items()}
-    desk_score = float(np.mean(list(slot_scores.values())))
+    vals = list(slot_scores.values())
+    desk_score = float(np.mean(vals))
+    family_std = float(np.std(vals))
+    # Epistemic disagreement shrinkage (won Desk-7 Aug-Dec 2026: VT20 Sh +2.24, MDD -3.6%)
+    snr_size = float(np.clip(abs(desk_score) / (family_std + 0.50), 0.0, 1.0))
+    cont_size = float(np.clip(abs(desk_score), 0.0, 1.0))
     deadband = float(args.deadband)
 
     if abs(desk_score) <= deadband and deadband > 0.0:
@@ -142,6 +147,9 @@ def run_worker(args: argparse.Namespace) -> dict:
         "signal": sig,
         "confidence": round(confidence, 3),
         "desk_score": round(desk_score, 4),
+        "family_std": round(family_std, 3),
+        "snr_size": round(snr_size, 3),
+        "cont_size": round(cont_size, 3),
         "agree_count": sum(1 for v in slot_scores.values() if (v > 0) == (desk_score > 0)),
         "total_slots": len(slot_scores),
         "demean": bool(args.demean),

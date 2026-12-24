@@ -128,3 +128,94 @@
   - **`Family-Slot Desk (7, raw-z)`**: **`IC +0.1144`** | `Cum=+7.37%`, `Sh=+1.87`, **`MDD=-3.8%`**, `VT12 Sh=+1.88` *(5/5 indices positive return/Sharpe/IC; beat BH 4/5 months; **`MIDCPNIFTY` `+22.05% / Sh +3.73 / IC +0.209` vs BH `-4.58%`**!)*
   - `Family-Slot Desk (7, dm)`: `Cum=+4.78%`, `Sh=+1.41`, `VT12 Sh=+1.49`.
 - **Verdict:** **VALIDATED ACROSS 5 UNIQUE UNSEEN INDICES.** Switched `paper_trader` default `specialist_demean=False` (`raw-z` won on both 8-yr WFV and 5-index unseen). Long-run expectation remains 8-yr WFV **`VT12 Sh ~1.6–1.7`**. Keep `catboost_v4` cautiously blended (don't drop on 97d alone since it crushed 2022/2025/2026Q1, and `v3` dominates recent 5-sector generalization).
+
+## 2026-12-24
+### Run 09: `HAR-RV` vs `VT20`, Family-Disagreement Gates, Purged Meta-Labeler & Kronos Spread
+- **Δ Code:** Added `core/specialists/eval_har_and_disagreement.py` (saved `results/har_rv_and_disagreement.json`), upgraded `paper_trader/workers/kronos_worker.py` with zero-extra-compute inter-sample dispersion (`q10–q90`, `q_spread_bps`, `end_std_bps`, `sample_agree_pct`, `LOW/MOD/HIGH` uncertainty-adjusted confidence; `sample_count=3` smoke verified `78.3s` CPU), and added `family_std` / `snr_size` readout to `specialist_desk_worker.py` + `index.html`.
+- **Vol Sizing Verdict (smooth `VT20` BEAT every `HAR-RV` variant everywhere!):**
+  - 8-yr WFV (`2019–2026`, 19 indices, 3 families `Linear/TabM/Tree`, 4 bps, Full sign): `Raw +1.27 (-24.2%)` | **`VT20 +1.74 (-15.4%)`** | `Max5/20 +1.72` | `HAR-pr +1.62 (-17.5%)` | `HAR-ols +1.49` | `HAR-irv +1.33 (-18.4%)`.
+  - 5-idx unseen Aug–Dec 2026 (`Desk-7` continuous): **`VT20 +2.23 (-3.8%)`** | `Max5/20 +2.27` | `HAR-pr +1.76` | `HAR-ols +1.78` | `HAR-irv +1.53`.
+- **Disagreement / Meta-Labeler Verdict:**
+  - **Soft sizing WON** (`Continuous clip(z,-1,1)` & `SNR |z|/(std+0.5)`): on `Desk-7` Aug–Dec 2026 lifted `VT20 Sh` **`+1.88 → +2.24` (`MDD -5.1% → -3.6%`, turnover `0.37 → 0.29`)**; on `EW-6` cut MDD `-4.3% → -3.5%` at **`+2.45` VT20 Sh**; on 8-yr WFV stayed steady at `+1.69` vs `+1.74`.
+  - **Hard agreement gates HURT everywhere:** `Agree >=65%` (`WFV +1.66`, `Desk-7 +1.19`, `EW-6 +1.80`), `Deadband >=0.20` (`Desk-7 +1.49`, `EW-6 +1.83`). Hard-blocking disagreements cuts turning-point gains.
+  - **L2 Logistic Meta-Labeler** (`31%` exposure): cut WFV MDD to **`-9.6%`** but lowered Sharpe to `+1.43` (hard `p>0.50` gate: `+1.69`).
+- **Verdict:** **KEEP `VT20 (rv20)`** (reject `HAR-RV` replacement) and **surface `SNR |z|/(std+0.5)` soft sizing** + **`Kronos` sample dispersion** in `paper_trader/`. Reject hard agreement/deadband blockers.
+
+## 2026-12-24
+### Run 10: Tier 1 FRED Exogenous Data Ablation (8-Yr Zero-Peek WFV + Unseen Aug–Dec 2026 Check)
+- **Δ Code:** Added `scripts/fetch_exogenous.py`, `data_exog/` (`500 KB`, 9 official FRED CSVs `2014-01-02 -> 2026-12-18/23`: `spx` [2016-12-27+], `ndx`, `vix`, `us10y`, `brent`, `baa10y`, `t10y2y`, `usdinr`, `dxy`; swapped out truncated `BAMLH0A0HYM2` [2023+] for full-history `BAA10Y` + `T10Y2Y`; optional `india_vix.csv` auto-detects when supplied since Yahoo returned 429 & NiftyIndices timed out), `core/specialists/exogenous_features.py` (18 stationary features, strict real-world FRED lags `1d/2d/3d/7d`, **bit-exact causality PASS `0.00e+00`** on both macro & asset poisoning), and `core/specialists/eval_exogenous_ablation.py` (saved `results/exogenous_ablation_wfv.json`).
+- **8-Year Zero-Peek WFV (`2019–2026`, 19 indices, 4 bps RT, `11:15`, `VT20`):**
+  - `v3_37f` (baseline): `Ridge` `+1.10` (`VT20 +1.34 / -21.2%`), `HGB_d3` `+0.82` (`+1.05`), `TabM_lite` `+0.98` (`+1.32 / -17.2%`), `catboost` `+0.72` (`+0.98`) | **`EW_BLEND` `+1.26` (`VT20 +1.74 / -17.6%`)**.
+  - `v3_fast_44f` (+7 US eq/VIX/VRP): `Ridge` `+1.08` (`+1.30`), `HGB_d3` **collapsed** `IC +0.0830 -> +0.0134` (`+0.52`), `TabM_lite` `+0.0305` (`+0.64`), `catboost` `+0.0299` (`+0.43`) | `EW_BLEND` `+0.90`.
+  - `v4_54f` (XS+CPD): `Ridge` `+1.16` (`+1.36 / -19.0%`), `HGB_d3` `+0.49` (`+0.76`), `TabM_lite` `+0.74` (`+1.15`), `catboost` `+0.65` (`+0.91`) | `EW_BLEND` `+0.96` (`+1.44 / -25.8%`).
+  - `v4_fast_61f`: `Ridge` `+1.11` (`+1.32`), `HGB_d3` `IC +0.0226` (`+0.58`), `TabM_lite` `+0.0440` (`+0.49`), `catboost` `+0.0324` (`+0.65`) | `EW_BLEND` `+1.22`.
+  - **`v4_all_69f`** (+fast +rates/credit/oil/FX/DXY): **`Ridge` `+19.31% / Sh +1.22 / MDD -21.0% / VT20 +1.41 (-18.6%)`**; `HGB_d3` `+0.78`, `TabM_lite` `+0.81`, `catboost` `+0.62` | `EW_BLEND` `+1.23 (-14.3%)`.
+  - **`v4_all_int_72f`** (+beta\*ndx, vix\*ret13, baa\*ret13): **`Ridge` `+18.78% / Sh +1.19 / MDD -20.9% / VT20 +1.42 (-17.2%)`** *(lowest single-model MDD)*; `HGB_d3` `+0.80`, `TabM_lite` `+0.77`, `catboost` `+0.65` *(2026 IC `+0.228`, Sh `+2.03`)* | `EW_BLEND` `+1.22 (-15.0%)`.
+- **Incremental OLS vs Non-Exog Baseline:** `Ridge` `v4->fast t=+12.36` (`09:15` open `t=+5.04`), `v4->all t=+5.35`, `v4->int t=+5.83` (`corr=0.968–0.986` — upgrade within Linear slot). Trees/TabM w/ `v4+int` had huge orthogonal t-stats (`catboost t=+17.73`, `HGB_d3 t=+11.33`, `corr=0.24–0.27`), yet `EW(v4 + v4_all)` (`VT20 +1.55 / -18.9%`) still trailed clean `v3_37f` `EW` (`VT20 +1.74 / -17.6%`).
+- **Lagged US VIX Exposure Overlay (`>=2d` lag, `z252 > 1.5` fired in 2020/2022/2024/2025/2026, `0d` in 2023):**
+  - 8-yr WFV (`v4_54f EW`): `vt20_only +1.44 (-25.8%)` | **`vt20_vix_smooth +1.54 (-18.0%)`** | `vt20_vix_gt1.5_half +1.53 (-20.6%)` | `vt20_baa_gt1.5_half +1.49 (-20.5%)` | `vt20_vix_gt1.5_flat +1.57 (-15.0%)`.
+  - Unseen Aug–Dec 2026 (5 unique TV indices, `97d`, `rolling-60d` z-scale, `10d z>1.5`): `EW-6` `vt20_only +2.44 (-4.4%)` vs **`vt20_vix_smooth +2.44 (-3.6%)`** vs `gt1.5_flat +2.30`; `Desk-7` `vt20_only +2.49 (-4.1%)` vs `vt20_vix_smooth +2.32 (-4.1%)` vs `gt1.5_flat +1.93`.
+- **Verdict:** **STRICTLY SEPARATE** macro features by architecture! **NEVER** feed raw daily macro/VIX levels to GBDTs or `TabM` (catastrophic regime-memorization overfitting). **KEEP** `v4_all_69f` / `v4_all_int_72f` as a candidate **`Ridge` (L2 linear) upgrade** (`MDD -24.2% -> -20.9%`, `VT20 +1.36 -> +1.42`) and **`vt20_vix_smooth`** (`clip(1 - 0.15 * max(vix_z252, 0), 0.35, 1.0)`) as an **optional drawdown-control overlay** (reject hard `gt1.5_flat` cutoff). Next real ceiling-breaker: **India VIX** (`data_exog/india_vix.csv` via TradingView export/Kaggle) and Tier 2/3 India-native data (`FII/DII`, futures OI/basis, options chain IV/PCR).
+
+## 2026-12-24
+### Run 11: Dedicated Daily-Sampled Macro-Native Specialists (`1 row = 1 day`, Role A + Role B)
+- **Δ Code:** Added `core/specialists/macro_specialist.py` (`2,757` unique NSE trading days, `15` FRED macro cols, strict publication lags; **bit-exact causality PASS `0.00e+00`** across macro, asset, `beta_mkt`, `beta_ndx`). Saved `results/macro_specialist_wfv.json`.
+- **Role A — Standalone Daily Directional Models (`2019–2026`, 19 indices, `4 bps` RT, `11:15`):**
+  - `Buy&Hold (EW 19)`: `+11.53%` | `Sh +0.64` | `MDD -43.2%`
+  - `macro_ridge_a300`: `IC +0.013` | `Sh +0.36` | `VT20 +0.50 (-26.9%)`
+  - `macro_ridge_a1000`: `IC +0.007` | `Sh +0.40` | `VT20 +0.54 (-29.5%)`
+  - `macro_tree_d2`: `IC +0.004` | `Sh +0.38` | `VT20 +0.38 (-20.8%)`
+  - `macro_residual`: `IC +0.002` | `Sh -0.42` | `VT20 -0.14 (-46.1%)`
+  - `MacroFactorBeta (cont)`: `Sh +0.37` | `VT20 +0.48`
+  - `NdxBeta*ret1d (0-param XS)`: **`Sh -0.98` | `VT20 -1.12`** (overnight US moves are already priced in / reversing by `11:15`)
+- **Integration vs Clean OHLC `v3_37f` EW (`Ridge+HGB_d3+catboost`):**
+  - `OHLC v3 EW (base)`: `+19.91%` | `Sh +1.33` | `MDD -23.8%` | **`VT20 +1.77 (-16.2%)`**
+  - `+ 0.25*macro_ridge_a1000`: `VT20 +1.57` | `+ 0.25*macro_tree_d2`: `VT20 +1.51` | `+ 0.25*macro_residual`: `VT20 +1.59` | `+ 0.15*NdxBeta*ret1d`: `VT20 +1.75`
+  - **Incremental OLS on EW market return:** `ohlc t = +5.22`, **every macro model `t = +0.17` to `+0.92` (noise)**.
+- **Unseen Aug–Dec 2026 (`98d`, 5 unique TV indices, `5.7 bps` RT, macro fit `<= 2026-04-08`):**
+  - `MacroRidge`: `IC +0.0210` | `Sh -0.26` | `MacroTree_d2`: `IC -0.0439` | `Sh -0.83`.
+  - Adding `+0.25*MacroRidge` **crushed** `Desk-7` (`Sh +2.41 -> +0.45`, `VT20 +2.43 -> +0.48`) and `EW-6` (`Sh +2.22 -> +0.48`, `VT20 +2.37 -> +0.65`).
+- **Role B — Learned Volatility / Tail-Risk Gates vs `VT20 * vix_smooth`:**
+  - `Vol Forecast corr` (fwd 5d `log-RV`): `rv20_prev = +0.614` vs `MacroVolRidge = +0.610` (15 macro cols did not beat simple 20d realized vol).
+  - **8-Yr WFV (`OHLC v3_37f EW`):** `VT20` `+26.20% / Sh +1.77 / MDD -16.2%` | **`VT20 * vix_smooth` `+25.87% / Sh +1.86 / MDD -12.3%`** | `MacroVolTarget` `+1.52 (-24.9%)` | `0.5*VT20+0.5*MVT` `+1.68` | `MacroTailGate` `+1.77 (-15.8%)`.
+  - **Unseen Aug–Dec 2026 (`98d`):** `EW-6` `VT20 +2.37 (-4.4%)` vs **`VT20 * vix_smooth +2.37 (-3.6%)`** vs `MacroVT +1.89`; `Desk-7` `VT20 +2.43 (-4.1%)` vs `VT20 * vix_smooth +2.25 (-4.1%)` vs `MacroVT +1.91`.
+- **Verdict:** **REJECT** lagged FRED macro models (both joint & standalone daily-sampled) for 1-day `11:15` directional forecasting, and reject learned `MacroVolTarget` / `MacroTailGate`. **KEEP zero-fit `VT20 * vix_smooth`** (`clip(1 - 0.15 * max(vix_z252, 0), 0.35, 1.0)`) — lifted 8-yr WFV clean `v3` EW from **`+1.77 (-16.2%) -> +1.86 (-12.3%)`** with zero regression weights to overfit. Only revisit exogenous directional models with **India-native, same-day** data (`India VIX`, `FII/DII`, futures `OI/basis`, options IV/PCR).
+
+## 2026-12-24
+### Run 12 & Run 13: India-Native Exogenous Audit — **`60m India VIX` (`ivix_intra_vs_prevd`) BREAKTHROUGH**
+- **Data Audited (`data_exog/`):** `INDIA VIX_60minute.csv` (`2015-01-09 -> 2026-05-19`, `19,581` regular bars), `india_vix_daily.csv` (`2010-07-19 -> 2026-12-18`), `india_fpi_daily.csv` (`2004-12-31 -> 2026-12-22`, NSDL `nsdl_reporting_date`), `india_index_futures_positions.csv` (`2022-01-03 -> 2026-12-23`, `FII/DII/Pro/Client`), `india_dii_daily.csv` (`2026-05-29+`, `140` rows — too short for WFV).
+- **Δ Code:** Added `core/specialists/india_native_features.py` (strictly completed 60m bar alignment `v_ts <= b_ts - 30m`, **bit-exact causality PASS**: `ivix_60m=0.00e+00`, `next_bar_diff=69.200`, `ivix_d=0.00e+00`, `fpi=0.00e+00`, `fut_pos=0.00e+00`), `core/specialists/eval_india_native.py` (`results/india_native_exog_wfv.json`), and `core/specialists/eval_ivix60m_deep.py` (`results/ivix60m_deep_audit.json`).
+- **Timestamp Cross-Correlation Audit (Proved Zero Lookahead):** `IVIX 11:15` vs `NIFTY 10:45=+0.050 | 11:15=-0.316 | 11:45=-0.335 | 12:15=-0.030`; `IVIX 13:15` vs `12:45=-0.020 | 13:15=-0.375 | 13:45=-0.399 | 14:15=-0.029`. Our `11:15` 30m bar uses `10:15` 60m bar (completed 30m before execution).
+- **Run 12 Summary (Rejected vs Secondary vs Breakthrough):**
+  - **FPI daily (`india_fpi_daily.csv`):** **REJECT** for 1-day direction (`T+2 IC=-0.019`, `T+1 IC=+0.033`, OLS `t=-1.02/+0.72`; hurt unseen Aug–Dec 2026 `Desk-7 +2.43 -> +0.91`).
+  - **Participant Futures OI (`2022+`):** Mixed `2023–2026` (`IC +0.043`, `+0.20` tilt dipped `VT20 +2.04 -> +1.88`), strong `98d` unseen Aug–Dec 2026 (`IC +0.186`, standalone `Sh +2.11`, `VT20 * fii_crowd_sm` lifted `Desk-7 +2.43 -> +2.51` & `EW-6 +2.37 -> +2.43`). Watchlist (only 4 yrs history).
+  - **Vol Forecasting (`fwd 5d log-RV`):** `rv20=+0.614` → `ivix_raw=+0.661` → **`Ridge(RV+IVIX)=+0.684`**. Zero-fit **`VT20 * avg(us,in)_vix_sm`**: `v3 EW` `+1.77 (-16.2%)` → **`+1.88 (-12.4%)`**.
+  - **`v3_ivix60m_40f` (`+3` completed 60m IVIX deltas/range, NO slow level!):** `EW(3)` jumped `+19.92% / Sh +1.33 / VT20 +1.78 (-16.2%)` → **`+24.30% (+459% cum) / Sh +1.56 / VT20 +2.00 (-13.2%)`**! Incremental OLS vs `v3_37f`: `Ridge t=+4.84`, **`HGB_d3 t=+30.08`**, **`catboost t=+32.34`**.
+- **Run 13 Deep Audit (`eval_ivix60m_deep.py`, 8-Yr Zero-Peek WFV `2019–2026`, `19` indices, `4 bps` RT):**
+  - **Single-Feature Ablation (`HGB_d3` + `catboost`):**
+    - `v3_base`: `HGB_d3 +1.05`, `catboost +0.98`, `EW(2) +1.07 (-24.6%)` (`2019 -0.20, 2020 -0.26`)
+    - `v3+range`: `EW(2) +0.99 (-27.3%)` → **DROP `ivix_intra_range`** (noise)
+    - `v3+chg_1h`: `HGB_d3 +1.43`, `catboost +1.01`, `EW(2) +0.99`
+    - **`v3+vs_prevd` (`+1` col: `log(completed 60m IVIX / prior day close)`):** `HGB_d3 IC +0.0946 / VT20 +1.57 (-12.9%)`, **`catboost IC +0.0942 / VT20 +1.72 (-13.5%)`**, `EW(2) +18.41% / Sh +1.18 / VT20 +1.59 (-13.3%)` — **8/8 years positive!** (`2019:+0.76 | 2020:+1.00 | 2021:+0.62 | 2022:+1.44 | 2023:+2.84 | 2024:+1.16 | 2025:+1.48 | 2026:+3.33`)
+    - **`v3+all3_lag90m` (extra 1.5h safety lag!):** `HGB_d3 +1.82 (-10.4%)`, `catboost +1.57 (-14.1%)`, `EW(2) +1.71 (-11.6%)` — **8/8 years positive!** Proves genuine options-vs-spot alpha, zero timestamp fluke.
+  - **Full 4-Family Comparison (`Ridge + HGB_d3 + catboost + TabM_lite`):**
+    - `v3_ivix60m_40f` (vs Run 10 `v3_37f`): `Ridge` `VT20 +1.34 -> +1.45` (`3/8` IC), `HGB_d3` `+1.05 -> +1.52` (`6/8` IC), `catboost` `+0.98 -> +1.31` (`6/8` IC), **`TabM_lite` `IC +0.0583 -> +0.0778` (`7/8` IC!) / `VT20 +1.32 -> +1.47 (-14.7%)`**.
+    - **`EW(4)`:** **`+24.08% (+450.7% cum) / Sh +1.54 / MDD -17.2% / VT20 +1.93 (-14.4%)`** (vs `v3_37f` `VT20 +1.74 / -17.6%`), **8/8 years >= `+0.88`** (`2019:+0.88 | 2020:+1.51 | 2021:+1.83 | 2022:+1.42 | 2023:+4.32 | 2024:+1.13 | 2025:+2.22 | 2026:+1.49`).
+    - `v4_ivix60m_57f`: `EW(4) VT20 +1.71 (-21.0%)` (only `Ridge` `+1.46` barely edged `+1.45` — keep trees/TabM on clean `v3 + vs_prevd`!).
+    - Cost grid (`EW(4)`): `0bp VT20 +2.21 | 4bp +1.93 | 8bp +1.66 | 15bp +1.18 | 30bp +0.15`.
+    - Overlay (`EW(4)`): `VT20 +1.93 (-14.4%)` → **`VT20 * avg_vix_sm +1.98 (-13.6%)`**.
+- **Verdict:** **PROMOTE `ivix_intra_vs_prevd` (strictly completed 60m bar, NO range/level!)** as the #1 Phase 4 upgrade! Next: build Phase 4 Kaggle GPU training (`v3 + ivix_intra_vs_prevd` across `HGB_v3`, `catboost_v3`, `TabM_v3`, `LPatchTST`, `MASTER_lite`, `MomentumTCN`, `TimeMixer_lite` + `Ridge_v4 + vs_prevd`), and stitch `NSE:INDIAVIX` 60m (`2026-05-20+`) via TradingView MCP for unseen Aug–Dec 2026 & live inference.
+
+## 2026-12-24
+### Run 14: Engineered Intraday IVIX Screen + Phase 4 (`v5_ivix`) All-7-Family Build & Smoke
+- **Engineered Intraday IVIX Screen (`eval_ivix_engineered.py`, `results/ivix60m_engineered_screen.json`, 8-Yr Zero-Peek WFV `2019–2026`, `Ridge+HGB_d3+catboost`, `4 bps` RT):**
+  - **`vs_prevd` (`38c`, +1 col: `log(completed 60m IVIX / prior day close)`):** **`R=+1.47 | H=+1.57 (IC +0.095) | C=+1.72 (IC +0.094) | EW3 Sh +1.58 | VT20 +2.06 (-14.0%) | 8/8 yrs >= +0.95`!** *(Winner!)*
+  - `vs_prevd+spot_div` (`39c`): `VT20 +2.02 (-13.9%)` | `vs_prevd+same_tod`: `+1.97` | `vs_prevd+sma20d`: `+1.89` | `spot_div_only`: `+1.88` | `vs_prevd+chg_5d`: `+1.88` | `gap_open+post_open`: `+1.81` | `vs_prevd+sma60d`: `+1.53` | `all_clean_5`: `+1.51`.
+  - **Key finding:** Slower VIX windows (`5d/20d/60d`) monotonically degraded Sharpe — pure **1-col `ivix_intra_vs_prevd`** beat all 9 alternatives!
+- **Phase 4 All-7-Family Pipeline Built:**
+  - `core/specialists/india_native_features.py`: auto-merges optional `data_exog/india_vix_60m_tv.csv` (`2026-05-20+`) + `augment_panel_with_ivix_vs_prevd()`.
+  - `core/specialists/run_phase4_ivix.py`: trains **ALL 7 orthogonal families / 10 models** (`v3_ivix=38f`: `HGB_v3`, `catboost_v3`, `TabM_v3`, `TimeMixer_lite`, `LPatchTST`; `v4_ivix=55f`: `Ridge_v4`, `catboost_v4`, `TabM_v4`, `MASTER_lite`, `MomentumTCN`; drops duplicate `lightgbm`). Saves isolated `models/phase4_ivix_bundle.pt`, `models/phase4_ivix_trees.pkl`, `results/phase4_ivix_wfv.json`.
+  - `scripts/fetch_ivix_60m_tv.py`: TradingView MCP live stitcher for `NSE:INDIAVIX` `60m` (`2026-05-20 -> today`).
+  - `kaggle_train.ipynb`: added **Cell 12** (syntax verified, zips `phase4_ivix.zip`).
+- **Local CPU Smoke (`--smoke`, `2025–2026`, `stride=13`, `2` ep — plumbing test only):** All 10 models / 7 families completed cleanly (`0` NaNs): `EW ALL (10) IC=+0.1283 / Sh +2.10 / VT20 +2.49 (-5.0%) / +VIXsm +2.52 (-4.9%)` vs `Buy&Hold -7.56% / -0.49` (`catboost_v4_ivix` `2026 IC=+0.260, Sh=+4.46, OLS t=+22.30`; `MASTER_lite_ivix t=+20.35`; `MomentumTCN_ivix t=+10.48`). Note: `LPatchTST_ivix` needs full Kaggle GPU (`9` ep, `stride=1`).
+- **Verdict:** **READY FOR KAGGLE GPU CELL 12** (`phase4_ivix.zip`). After download, stitch `NSE:INDIAVIX` 60m via `scripts/fetch_ivix_60m_tv.py` and benchmark Phase 4 vs Phase 3 head-to-head on unseen Aug–Dec 2026 before swapping into `paper_trader/`.

@@ -1,0 +1,396 @@
+{
+  "years": [
+    2025,
+    2026
+  ],
+  "feature_tag": "v5_ivix_vs_prevd",
+  "v3_ivix_cols": [
+    "ret_norm_1",
+    "ret_norm_2",
+    "ret_norm_4",
+    "ret_norm_6",
+    "ret_norm_13",
+    "ret_norm_26",
+    "ret_norm_52",
+    "ret_norm_96",
+    "ret_norm_130",
+    "vol_ratio_13_60",
+    "vol_ratio_60_260",
+    "log_vol_z",
+    "bar_range_norm",
+    "body_ratio",
+    "upper_wick",
+    "lower_wick",
+    "close_pos",
+    "overnight_gap_norm",
+    "range_ratio_13_65",
+    "skew_26",
+    "ac1_26",
+    "zprice_13",
+    "donchian_13",
+    "zprice_26",
+    "donchian_26",
+    "zprice_65",
+    "donchian_65",
+    "zprice_130",
+    "donchian_130",
+    "eff_13",
+    "eff_39",
+    "eff_130",
+    "rsi14_c",
+    "tod_sin",
+    "tod_cos",
+    "dow_sin",
+    "dow_cos",
+    "ivix_intra_vs_prevd"
+  ],
+  "v4_ivix_cols": [
+    "ret_norm_1",
+    "ret_norm_2",
+    "ret_norm_4",
+    "ret_norm_6",
+    "ret_norm_13",
+    "ret_norm_26",
+    "ret_norm_52",
+    "ret_norm_96",
+    "ret_norm_130",
+    "vol_ratio_13_60",
+    "vol_ratio_60_260",
+    "log_vol_z",
+    "bar_range_norm",
+    "body_ratio",
+    "upper_wick",
+    "lower_wick",
+    "close_pos",
+    "overnight_gap_norm",
+    "range_ratio_13_65",
+    "skew_26",
+    "ac1_26",
+    "zprice_13",
+    "donchian_13",
+    "zprice_26",
+    "donchian_26",
+    "zprice_65",
+    "donchian_65",
+    "zprice_130",
+    "donchian_130",
+    "eff_13",
+    "eff_39",
+    "eff_130",
+    "rsi14_c",
+    "tod_sin",
+    "tod_cos",
+    "dow_sin",
+    "dow_cos",
+    "mkt_ret_1",
+    "mkt_ret_4",
+    "mkt_ret_13",
+    "mkt_ret_65",
+    "rel_ret_13",
+    "rel_ret_65",
+    "xs_z_ret_13",
+    "xs_disp_13",
+    "mkt_breadth_13",
+    "mkt_breadth_65",
+    "mkt_vol_z",
+    "cpd_cusum_pos",
+    "cpd_cusum_neg",
+    "cpd_signed_shift",
+    "cpd_bars_since_norm",
+    "drawdown_65_norm",
+    "drawdown_260_norm",
+    "ivix_intra_vs_prevd"
+  ],
+  "per_year": {
+    "2025": {
+      "Ridge_v4_ivix": {
+        "ic": 0.0955,
+        "sharpe": 1.518
+      },
+      "TabM_v3_ivix": {
+        "ic": 0.1074,
+        "sharpe": 2.241
+      },
+      "TabM_v4_ivix": {
+        "ic": 0.1101,
+        "sharpe": 1.451
+      },
+      "HGB_v3_ivix": {
+        "ic": 0.0704,
+        "sharpe": 1.632
+      },
+      "catboost_v3_ivix": {
+        "ic": 0.0832,
+        "sharpe": 1.598
+      },
+      "catboost_v4_ivix": {
+        "ic": 0.1044,
+        "sharpe": 1.616
+      },
+      "MASTER_lite_ivix": {
+        "ic": 0.1422,
+        "sharpe": 2.195
+      },
+      "MomentumTCN_ivix": {
+        "ic": 0.1129,
+        "sharpe": 2.078
+      },
+      "TimeMixer_lite_ivix": {
+        "ic": 0.114,
+        "sharpe": 2.764
+      },
+      "LPatchTST_ivix": {
+        "ic": 0.0631,
+        "sharpe": 0.627
+      }
+    },
+    "2026": {
+      "Ridge_v4_ivix": {
+        "ic": 0.0381,
+        "sharpe": 0.639
+      },
+      "TabM_v3_ivix": {
+        "ic": 0.1153,
+        "sharpe": 1.293
+      },
+      "TabM_v4_ivix": {
+        "ic": 0.1048,
+        "sharpe": -0.189
+      },
+      "HGB_v3_ivix": {
+        "ic": 0.1773,
+        "sharpe": 3.635
+      },
+      "catboost_v3_ivix": {
+        "ic": 0.2085,
+        "sharpe": 3.467
+      },
+      "catboost_v4_ivix": {
+        "ic": 0.2599,
+        "sharpe": 4.464
+      },
+      "MASTER_lite_ivix": {
+        "ic": 0.1502,
+        "sharpe": -0.179
+      },
+      "MomentumTCN_ivix": {
+        "ic": 0.0626,
+        "sharpe": -0.948
+      },
+      "TimeMixer_lite_ivix": {
+        "ic": 0.0202,
+        "sharpe": -0.428
+      },
+      "LPatchTST_ivix": {
+        "ic": 0.0223,
+        "sharpe": -1.251
+      }
+    }
+  },
+  "summary": {
+    "Ridge_v4_ivix": {
+      "ic": 0.0899,
+      "ann_ret": 0.1633,
+      "sharpe": 1.248,
+      "max_dd": -0.0891,
+      "vt20_sharpe": 1.712,
+      "vt20_mdd": -0.0718
+    },
+    "TabM_v3_ivix": {
+      "ic": 0.1094,
+      "ann_ret": 0.2427,
+      "sharpe": 1.932,
+      "max_dd": -0.0647,
+      "vt20_sharpe": 2.373,
+      "vt20_mdd": -0.063
+    },
+    "TabM_v4_ivix": {
+      "ic": 0.1102,
+      "ann_ret": 0.1256,
+      "sharpe": 0.939,
+      "max_dd": -0.0926,
+      "vt20_sharpe": 1.228,
+      "vt20_mdd": -0.0805
+    },
+    "HGB_v3_ivix": {
+      "ic": 0.0985,
+      "ann_ret": 0.2604,
+      "sharpe": 2.139,
+      "max_dd": -0.048,
+      "vt20_sharpe": 2.214,
+      "vt20_mdd": -0.0712
+    },
+    "catboost_v3_ivix": {
+      "ic": 0.1151,
+      "ann_ret": 0.2503,
+      "sharpe": 2.072,
+      "max_dd": -0.0654,
+      "vt20_sharpe": 2.276,
+      "vt20_mdd": -0.059
+    },
+    "catboost_v4_ivix": {
+      "ic": 0.1443,
+      "ann_ret": 0.3004,
+      "sharpe": 2.331,
+      "max_dd": -0.0701,
+      "vt20_sharpe": 2.526,
+      "vt20_mdd": -0.0591
+    },
+    "MASTER_lite_ivix": {
+      "ic": 0.1469,
+      "ann_ret": 0.204,
+      "sharpe": 1.475,
+      "max_dd": -0.1228,
+      "vt20_sharpe": 2.045,
+      "vt20_mdd": -0.1058
+    },
+    "MomentumTCN_ivix": {
+      "ic": 0.1012,
+      "ann_ret": 0.135,
+      "sharpe": 1.153,
+      "max_dd": -0.0853,
+      "vt20_sharpe": 1.376,
+      "vt20_mdd": -0.0785
+    },
+    "TimeMixer_lite_ivix": {
+      "ic": 0.0955,
+      "ann_ret": 0.2061,
+      "sharpe": 1.7,
+      "max_dd": -0.1021,
+      "vt20_sharpe": 2.228,
+      "vt20_mdd": -0.0882
+    },
+    "LPatchTST_ivix": {
+      "ic": 0.062,
+      "ann_ret": 0.0133,
+      "sharpe": 0.116,
+      "max_dd": -0.0954,
+      "vt20_sharpe": 0.513,
+      "vt20_mdd": -0.0853
+    }
+  },
+  "bh": {
+    "ann_ret": -0.0756,
+    "sharpe": -0.488,
+    "max_dd": -0.1418
+  },
+  "ensembles": {
+    "ew_all": {
+      "members": [
+        "Ridge_v4_ivix",
+        "TabM_v3_ivix",
+        "TabM_v4_ivix",
+        "HGB_v3_ivix",
+        "catboost_v3_ivix",
+        "catboost_v4_ivix",
+        "MASTER_lite_ivix",
+        "MomentumTCN_ivix",
+        "TimeMixer_lite_ivix",
+        "LPatchTST_ivix"
+      ],
+      "ic": 0.1283,
+      "ann_ret": 0.2629,
+      "sharpe": 2.104,
+      "max_dd": -0.062,
+      "vt20_sharpe": 2.487,
+      "vt20_mdd": -0.0501,
+      "vt20_vixsm_sh": 2.516,
+      "vt20_vixsm_mdd": -0.0491
+    },
+    "ew_7_families": {
+      "members": [
+        "Ridge_v4_ivix",
+        "TabM_v3_ivix",
+        "catboost_v3_ivix",
+        "MASTER_lite_ivix",
+        "MomentumTCN_ivix",
+        "TimeMixer_lite_ivix",
+        "LPatchTST_ivix"
+      ],
+      "ic": 0.1232,
+      "ann_ret": 0.2455,
+      "sharpe": 1.94,
+      "max_dd": -0.0738,
+      "vt20_sharpe": 2.232,
+      "vt20_mdd": -0.0539,
+      "vt20_vixsm_sh": 2.29,
+      "vt20_vixsm_mdd": -0.0497
+    },
+    "ew_lean_5": {
+      "members": [
+        "Ridge_v4_ivix",
+        "HGB_v3_ivix",
+        "catboost_v3_ivix",
+        "TabM_v3_ivix",
+        "LPatchTST_ivix"
+      ],
+      "ic": 0.1155,
+      "ann_ret": 0.2369,
+      "sharpe": 1.932,
+      "max_dd": -0.0624,
+      "vt20_sharpe": 2.358,
+      "vt20_mdd": -0.0496,
+      "vt20_vixsm_sh": 2.342,
+      "vt20_vixsm_mdd": -0.0489
+    },
+    "ew_neural_4": {
+      "members": [
+        "TabM_v3_ivix",
+        "MASTER_lite_ivix",
+        "MomentumTCN_ivix",
+        "TimeMixer_lite_ivix",
+        "LPatchTST_ivix"
+      ],
+      "ic": 0.1194,
+      "ann_ret": 0.2256,
+      "sharpe": 1.781,
+      "max_dd": -0.0857,
+      "vt20_sharpe": 2.076,
+      "vt20_mdd": -0.0743,
+      "vt20_vixsm_sh": 2.19,
+      "vt20_vixsm_mdd": -0.0572
+    }
+  },
+  "incremental_ols": {
+    "Ridge_v4_ivix": {
+      "coef": -0.123,
+      "t_stat": -8.65
+    },
+    "TabM_v3_ivix": {
+      "coef": 0.06503,
+      "t_stat": 4.9
+    },
+    "TabM_v4_ivix": {
+      "coef": -0.03232,
+      "t_stat": -2.6
+    },
+    "HGB_v3_ivix": {
+      "coef": -0.11038,
+      "t_stat": -9.52
+    },
+    "catboost_v3_ivix": {
+      "coef": -0.07364,
+      "t_stat": -5.24
+    },
+    "catboost_v4_ivix": {
+      "coef": 0.2655,
+      "t_stat": 22.3
+    },
+    "MASTER_lite_ivix": {
+      "coef": 0.16013,
+      "t_stat": 20.35
+    },
+    "MomentumTCN_ivix": {
+      "coef": 0.09228,
+      "t_stat": 10.48
+    },
+    "TimeMixer_lite_ivix": {
+      "coef": -0.03327,
+      "t_stat": -3.49
+    },
+    "LPatchTST_ivix": {
+      "coef": -0.00697,
+      "t_stat": -0.91
+    }
+  }
+}

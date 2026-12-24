@@ -741,7 +741,9 @@
       }).join("");
       $("lpBody").innerHTML =
         `<table class="mini-tbl"><thead><tr><th>Family</th><th>z</th><th>Vote</th></tr></thead><tbody>${rows}</tbody></table>` +
-        `<div class="sub num" style="margin-top:6px">VT12 scale: <strong>${Number(lp.vt12_scale || 1).toFixed(2)}x</strong> (RV20=${((lp.rv20_ann || 0) * 100).toFixed(1)}%) · ${lp.demean ? "dm" : "raw"} · ${esc(lp.bar_time)}</div>`;
+        `<div class="sub num" style="margin-top:6px">VT20: <strong>${Number(lp.vt12_scale || 1).toFixed(2)}x</strong> (RV20=${((lp.rv20_ann || 0) * 100).toFixed(1)}%)` +
+        (lp.snr_size != null ? ` · SNR size: <strong>${Math.round(lp.snr_size * 100)}%</strong> (σ=${Number(lp.family_std || 0).toFixed(2)})` : "") +
+        ` · ${lp.demean ? "dm" : "raw"} · ${esc(lp.bar_time)}</div>`;
     } else if (lp && lp.status === "ok") {
       $("lpBadge").textContent = lp.signal; $("lpBadge").className = "badge " + badgeCls(lp.signal);
       $("lpConfLbl").textContent = `Conf: ${(lp.confidence * 100).toFixed(0)}% | z=${lp.z_score >= 0 ? "+" : ""}${lp.z_score}`;
@@ -773,6 +775,7 @@
         `<div class="num" style="color:var(--text);font-size:13px;font-weight:600">${pxFmt(kr.current_close)} → ${pxFmt(kr.pred_end_close)} <span class="${clsPnL(kr.diff_end_pts)}">(${kr.diff_end_pts >= 0 ? "+" : ""}${kr.diff_end_pts} / ${kr.bps_end >= 0 ? "+" : ""}${kr.bps_end} bp)</span></div>` +
         `<div class="meter" style="margin:8px 0 4px"><div class="meter-cut" style="left:33.3%"></div><div class="meter-cut" style="left:66.7%"></div><div class="meter-pin" style="left:${pctPin}%"></div></div>` +
         `<div class="sub num">Rule: ${esc(kr.signal_mode)} | Thresh: ±${th} bp | Mean path: ${kr.bps_mean >= 0 ? "+" : ""}${kr.bps_mean} bp</div>` +
+        (kr.q_spread_bps != null ? `<div class="sub num" style="margin-top:4px">Uncert: <strong>${esc(kr.uncertainty_level || "—")}</strong> | q10–q90: ${pxFmt(kr.q10_end)}–${pxFmt(kr.q90_end)} (${kr.q_spread_bps} bp) | Agree: ${kr.sample_agree_pct ?? "—"}%</div>` : "") +
         `<div class="sub num" style="margin-top:4px">Range: ${pxFmt(kr.pred_min_low)} – ${pxFmt(kr.pred_max_high)} (${kr.pred_len} bars)</div>`;
     } else if (kr && kr.error) {
       $("krBadge").textContent = kr.status === "disabled" ? "OFF" : "ERR"; $("krBadge").className = "badge " + (kr.status === "disabled" ? "NA" : "SHORT");

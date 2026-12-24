@@ -46,5 +46,12 @@ outputs/
 # Local dependency (clone separately; not part of this repo)
 tradingview-mcp/
 
+# Training / runtime artifacts (never commit)
+catboost_info/
+paper_trader/runtime/
+*.db-shm
+*.db-wal
+*.log
+
 # Jupyter Notebooks
 notebooks/lpatch.ipynb
